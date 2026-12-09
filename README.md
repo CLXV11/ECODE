@@ -5,8 +5,8 @@
 **High-Performance Native Android Code Editor & Mobile IDE Engine**
 
   <a href=".github/workflows/build-apk.yml"><img src="https://img.shields.io/badge/Build-passing-00E676?style=flat&logo=github&logoColor=black" height="30" /></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat&logo=kotlin&logoColor=white" height="30" /></a>
-  <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.06-00E5FF?style=flat&logo=jetpackcompose&logoColor=white" height="30" /></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=flat&logo=kotlin&logoColor=white" height="30" /></a>
+  <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.09.00-00E5FF?style=flat&logo=jetpackcompose&logoColor=white" height="30" /></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/API-24+-3DDC84?style=flat&logo=android&logoColor=black" height="30" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-FF9100?style=flat&logo=apache&logoColor=white" height="30" /></a>
   <a href="#security--offline-architecture"><img src="https://img.shields.io/badge/Network-Not%20Required-FF0055?style=flat&logo=wifi&logoColor=white" height="30" /></a>
