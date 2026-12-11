@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,8 +63,6 @@ import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -314,7 +313,7 @@ fun WebRunnerDialog(
                             dialog.result.confirm()
                             activeJsDialog = null
                         },
-                        title = { Text("JavaScript Alert") },
+                        title = { Text(strings.jsAlertTitle) },
                         text = { Text(dialog.message) },
                         confirmButton = {
                             TextButton(
@@ -323,7 +322,7 @@ fun WebRunnerDialog(
                                     activeJsDialog = null
                                 }
                             ) {
-                                Text("OK")
+                                Text(strings.ok)
                             }
                         }
                     )
@@ -335,7 +334,7 @@ fun WebRunnerDialog(
                             dialog.result.cancel()
                             activeJsDialog = null
                         },
-                        title = { Text("JavaScript Confirm") },
+                        title = { Text(strings.jsConfirmTitle) },
                         text = { Text(dialog.message) },
                         confirmButton = {
                             TextButton(
@@ -344,7 +343,7 @@ fun WebRunnerDialog(
                                     activeJsDialog = null
                                 }
                             ) {
-                                Text("OK")
+                                Text(strings.ok)
                             }
                         },
                         dismissButton = {
@@ -366,7 +365,7 @@ fun WebRunnerDialog(
                             dialog.result.cancel()
                             activeJsDialog = null
                         },
-                        title = { Text("JavaScript Prompt") },
+                        title = { Text(strings.jsPromptTitle) },
                         text = {
                             Column {
                                 Text(dialog.message)
@@ -386,7 +385,7 @@ fun WebRunnerDialog(
                                     activeJsDialog = null
                                 }
                             ) {
-                                Text("OK")
+                                Text(strings.ok)
                             }
                         },
                         dismissButton = {
@@ -511,24 +510,28 @@ private fun WebRunnerTopBar(
                 FilterChip(
                     selected = activeTab == WebRunnerTab.CONSOLE,
                     onClick = { onActiveTabChanged(WebRunnerTab.CONSOLE) },
-                    leadingIcon = {
-                        if (errorCount > 0) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = MaterialTheme.colorScheme.error) {
-                                        Text("$errorCount", fontSize = 9.sp)
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                        } else {
-                            Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    },
+                    leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = {
-                        val labelText = if (errorCount > 0) "${strings.console} ($errorCount)" else strings.console
-                        Text(labelText, fontSize = 12.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(strings.console, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            if (errorCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.error
+                                ) {
+                                    Text(
+                                        text = "$errorCount",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onError,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 )
 
@@ -536,7 +539,7 @@ private fun WebRunnerTopBar(
                     selected = activeTab == WebRunnerTab.SPLIT,
                     onClick = { onActiveTabChanged(WebRunnerTab.SPLIT) },
                     leadingIcon = { Icon(Icons.Default.VerticalSplit, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(strings.splitView, fontSize = 12.sp) }
+                    label = { Text(strings.splitView, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -546,7 +549,7 @@ private fun WebRunnerTopBar(
                     FilterChip(
                         selected = viewportMode == mode,
                         onClick = { onViewportModeChanged(mode) },
-                        label = { Text(mode.displayName, fontSize = 11.sp) }
+                        label = { Text(mode.displayName, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -579,15 +582,17 @@ private fun WebPreviewContainer(
         val widthModifier = when (viewportMode) {
             ViewportMode.RESPONSIVE -> Modifier.fillMaxSize()
             ViewportMode.MOBILE -> Modifier
-                .width(375.dp)
+                .widthIn(max = 375.dp)
+                .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .border(2.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
             ViewportMode.TABLET -> Modifier
-                .width(768.dp)
+                .widthIn(max = 768.dp)
+                .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .border(2.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
         }
@@ -770,19 +775,17 @@ private fun WebConsoleView(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchChanged,
-                        placeholder = { Text("Filter console logs...", fontSize = 12.sp) },
+                        placeholder = { Text(strings.filterConsolePlaceholder, fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchChanged("") }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(14.dp))
+                                IconButton(onClick = { onSearchChanged("") }) {
+                                    Icon(Icons.Default.Clear, contentDescription = strings.clear, modifier = Modifier.size(16.dp))
                                 }
                             }
                         },
                         singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp),
+                        modifier = Modifier.weight(1f),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -790,13 +793,10 @@ private fun WebConsoleView(
                         )
                     )
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
-                    IconButton(
-                        onClick = onClearLogs,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Clear Console", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = onClearLogs) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = strings.clearConsole, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -813,22 +813,22 @@ private fun WebConsoleView(
                     FilterChip(
                         selected = activeFilter == null,
                         onClick = { onFilterChanged(null) },
-                        label = { Text("All (${logs.size})", fontSize = 11.sp) }
+                        label = { Text("${strings.allLabel} (${logs.size})", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                     FilterChip(
                         selected = activeFilter == LogLevel.LOG,
                         onClick = { onFilterChanged(if (activeFilter == LogLevel.LOG) null else LogLevel.LOG) },
-                        label = { Text("Log", fontSize = 11.sp) }
+                        label = { Text(strings.logLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                     FilterChip(
                         selected = activeFilter == LogLevel.INFO,
                         onClick = { onFilterChanged(if (activeFilter == LogLevel.INFO) null else LogLevel.INFO) },
-                        label = { Text("Info", fontSize = 11.sp) }
+                        label = { Text(strings.infoLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                     FilterChip(
                         selected = activeFilter == LogLevel.WARN,
                         onClick = { onFilterChanged(if (activeFilter == LogLevel.WARN) null else LogLevel.WARN) },
-                        label = { Text("Warn", fontSize = 11.sp) }
+                        label = { Text(strings.warnLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                     FilterChip(
                         selected = activeFilter == LogLevel.ERROR,
@@ -837,7 +837,7 @@ private fun WebConsoleView(
                             selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
-                        label = { Text("Errors", fontSize = 11.sp) }
+                        label = { Text(strings.errorsLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -917,13 +917,11 @@ private fun WebConsoleView(
                 OutlinedTextField(
                     value = evalCode,
                     onValueChange = onEvalCodeChange,
-                    placeholder = { Text("Run JavaScript (e.g. 2+2, document.title)...", fontSize = 12.sp) },
+                    placeholder = { Text(strings.jsEvalPlaceholder, fontSize = 12.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { onExecuteEval(evalCode) }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
+                    modifier = Modifier.weight(1f),
                     textStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp
@@ -934,16 +932,15 @@ private fun WebConsoleView(
                     )
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 IconButton(
                     onClick = { onExecuteEval(evalCode) },
-                    enabled = evalCode.isNotBlank(),
-                    modifier = Modifier.size(40.dp)
+                    enabled = evalCode.isNotBlank()
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Execute JS",
+                        contentDescription = strings.executeJs,
                         tint = if (evalCode.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     )
                 }

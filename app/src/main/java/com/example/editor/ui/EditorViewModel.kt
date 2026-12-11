@@ -29,6 +29,7 @@ import com.example.editor.runner.WebConsoleMessage
 import com.example.editor.runner.WebRunnerContentBuilder
 import com.example.editor.runner.WebRunnerTab
 import com.example.editor.runner.WebRunnerUiState
+import com.example.editor.settings.AppStrings
 import com.example.editor.settings.EditorSettings
 import com.example.editor.settings.SettingsRepository
 import com.example.editor.syntax.LanguageDefinition
@@ -56,8 +57,10 @@ data class EditorUiState(
     val matchCase: Boolean = false,
     val wholeWord: Boolean = false,
     val useRegex: Boolean = false,
+    val isRegexError: Boolean = false,
     val searchMatches: List<SearchMatch> = emptyList(),
     val activeMatchIndex: Int = -1,
+    val scrollToCursorTrigger: Int = 0,
     val autocompleteSuggestions: List<CompletionItem> = emptyList(),
     val settings: EditorSettings = EditorSettings(),
     val currentDirectory: File? = null,
@@ -72,8 +75,10 @@ data class EditorUiState(
     val autoSaveStatusText: String? = null,
     // Dialogs
     val showNewFileDialog: Boolean = false,
+    val newItemInitialIsFolder: Boolean = false,
     val showGoToLineDialog: Boolean = false,
     val showFilePropertiesDialog: Boolean = false,
+    val propertiesTargetItem: WorkspaceItem? = null,
     val showLanguageDialog: Boolean = false,
     val showSettingsDialog: Boolean = false,
     val showShortcutsDialog: Boolean = false,
@@ -109,6 +114,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private var periodicAutoSaveJob: Job? = null
     private var autoSaveDebounceJob: Job? = null
+
+    private fun strings(): AppStrings = AppStrings.forLanguage(_uiState.value.settings.uiLanguage)
 
     init {
         loadWorkspaceItems()
@@ -240,7 +247,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         openTabs = tabManager.openTabs.toList(),
-                        autoSaveStatusText = "Unsaved changes"
+                        autoSaveStatusText = strings().unsavedChanges
                     )
                 }
             }
@@ -270,6 +277,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         tabManager.updateActiveTabContent(undone.text, isModified = true)
+        tabManager.activeTab?.let { tab ->
+            updateAutocompleteSuggestions(undone.text, undone.selection.start, tab.language)
+        }
         _uiState.update { it.copy(openTabs = tabManager.openTabs.toList()) }
     }
 
@@ -283,6 +293,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         tabManager.updateActiveTabContent(redone.text, isModified = true)
+        tabManager.activeTab?.let { tab ->
+            updateAutocompleteSuggestions(redone.text, redone.selection.start, tab.language)
+        }
         _uiState.update { it.copy(openTabs = tabManager.openTabs.toList()) }
     }
 
@@ -384,72 +397,90 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun formatCurrentCode() {
         val current = _uiState.value.editorValue
-        val active = tabManager.activeTab ?: return
-
-        val formatted = if (active.language.isJson) {
-            SimpleCodeFormatter.formatJson(current.text, _uiState.value.settings.tabSize)
-        } else {
-            SimpleCodeFormatter.formatCleanWhitespace(current.text)
+        val active = tabManager.activeTab
+        if (active == null) {
+            _uiState.update { it.copy(infoMessage = strings().noActiveFileToFormat) }
+            return
         }
 
+        val s = _uiState.value.settings
+        val formatted = SimpleCodeFormatter.formatCode(
+            text = current.text,
+            language = active.language,
+            indentSpaces = s.tabSize,
+            useSpaces = s.useSpacesForTab
+        )
+
         if (formatted != null && formatted != current.text) {
-            onEditorValueChanged(TextFieldValue(formatted, TextRange(0)))
-            _uiState.update { it.copy(infoMessage = "Code formatted successfully") }
+            val safeCursor = current.selection.start.coerceIn(0, formatted.length)
+            onEditorValueChanged(TextFieldValue(formatted, TextRange(safeCursor)))
+            _uiState.update { it.copy(infoMessage = strings().codeFormattedSuccess) }
         } else {
-            _uiState.update { it.copy(infoMessage = "Already formatted or unable to format") }
+            _uiState.update { it.copy(infoMessage = strings().codeAlreadyFormatted) }
         }
     }
 
     fun saveActiveFile() {
-        val active = tabManager.activeTab ?: return
+        val active = tabManager.activeTab
+        if (active == null) {
+            _uiState.update { it.copy(infoMessage = strings().noActiveFileToSave) }
+            return
+        }
         viewModelScope.launch {
             try {
-                if (active.file.isInternalWorkspace && active.file.absolutePath != null) {
-                    val file = File(active.file.absolutePath)
-                    fileManager.saveWorkspaceFile(
-                        file = file,
-                        content = active.content,
-                        encodingName = active.file.encodingName,
-                        hasBom = active.file.hasBom
-                    ).getOrThrow()
-
-                    val updatedFile = active.file.copy(
-                        fileSize = file.length(),
-                        lastModified = file.lastModified()
+                saveTabToStorage(active, markAsActiveTab = true)
+                _uiState.update {
+                    it.copy(
+                        openTabs = tabManager.openTabs.toList(),
+                        infoMessage = strings().fileSavedSuccess,
+                        autoSaveStatusText = strings().saved,
+                        lastAutoSaveTimestamp = System.currentTimeMillis()
                     )
-                    tabManager.markActiveTabSaved(updatedFile)
-                    autoSaveManager.saveSnapshots(tabManager.openTabs, tabManager.activeIndex)
-                    _uiState.update {
-                        it.copy(
-                            openTabs = tabManager.openTabs.toList(),
-                            infoMessage = "File saved successfully",
-                            autoSaveStatusText = "Saved",
-                            lastAutoSaveTimestamp = System.currentTimeMillis()
-                        )
-                    }
+                }
+                if (active.file.isInternalWorkspace) {
                     loadWorkspaceItems()
-                } else if (!active.file.isInternalWorkspace && active.file.uri != null) {
-                    fileManager.saveSafUri(
-                        uri = active.file.uri,
-                        content = active.content,
-                        encodingName = active.file.encodingName,
-                        hasBom = active.file.hasBom
-                    ).getOrThrow()
-
-                    tabManager.markActiveTabSaved(active.file.copy(lastModified = System.currentTimeMillis()))
-                    autoSaveManager.saveSnapshots(tabManager.openTabs, tabManager.activeIndex)
-                    _uiState.update {
-                        it.copy(
-                            openTabs = tabManager.openTabs.toList(),
-                            infoMessage = "Document saved successfully",
-                            autoSaveStatusText = "Saved",
-                            lastAutoSaveTimestamp = System.currentTimeMillis()
-                        )
-                    }
                 }
             } catch (e: Throwable) {
-                _uiState.update { it.copy(errorMessage = "Unable to save file: ${e.localizedMessage ?: "Unknown error"}") }
+                _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Unable to save file") }
             }
+        }
+    }
+
+    private suspend fun saveTabToStorage(tab: EditorTab, markAsActiveTab: Boolean) {
+        if (tab.file.isInternalWorkspace && tab.file.absolutePath != null) {
+            val file = File(tab.file.absolutePath)
+            fileManager.saveWorkspaceFile(
+                file = file,
+                content = tab.content,
+                encodingName = tab.file.encodingName,
+                hasBom = tab.file.hasBom
+            ).getOrThrow()
+
+            val updatedFile = tab.file.copy(
+                fileSize = file.length(),
+                lastModified = file.lastModified()
+            )
+            if (markAsActiveTab) {
+                tabManager.markActiveTabSaved(updatedFile)
+            } else {
+                tab.isModified = false
+            }
+            autoSaveManager.saveSnapshots(tabManager.openTabs, tabManager.activeIndex)
+        } else if (!tab.file.isInternalWorkspace && tab.file.uri != null) {
+            fileManager.saveSafUri(
+                uri = tab.file.uri,
+                content = tab.content,
+                encodingName = tab.file.encodingName,
+                hasBom = tab.file.hasBom
+            ).getOrThrow()
+
+            val updatedFile = tab.file.copy(lastModified = System.currentTimeMillis())
+            if (markAsActiveTab) {
+                tabManager.markActiveTabSaved(updatedFile)
+            } else {
+                tab.isModified = false
+            }
+            autoSaveManager.saveSnapshots(tabManager.openTabs, tabManager.activeIndex)
         }
     }
 
@@ -459,7 +490,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun requestCloseTab(index: Int) {
-        val tab = tabManager.openTabs.getOrNull(index) ?: return
+        val tab = tabManager.openTabs.getOrNull(index)
+        if (tab == null) {
+            _uiState.update { it.copy(infoMessage = strings().noOpenFileToClose) }
+            return
+        }
         if (tab.isModified && _uiState.value.settings.confirmCloseModified) {
             _uiState.update { it.copy(tabToCloseIndex = index) }
         } else {
@@ -472,7 +507,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(tabToCloseIndex = null) }
 
         if (saveChanges) {
-            saveActiveFile()
+            val closingTab = tabManager.openTabs.getOrNull(index)
+            if (closingTab != null) {
+                viewModelScope.launch {
+                    try {
+                        saveTabToStorage(closingTab, markAsActiveTab = (index == tabManager.activeIndex))
+                        if (closingTab.file.isInternalWorkspace) {
+                            loadWorkspaceItems()
+                        }
+                        closeTabDirectly(index)
+                    } catch (e: Throwable) {
+                        _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Unable to save file") }
+                    }
+                }
+                return
+            }
         }
         closeTabDirectly(index)
     }
@@ -671,6 +720,14 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(activeSafTreeUri = null) }
     }
 
+    fun requestDeleteWorkspaceItem(item: WorkspaceItem) {
+        if (_uiState.value.settings.confirmDelete) {
+            _uiState.update { it.copy(itemToDelete = item) }
+        } else {
+            deleteWorkspaceItem(item)
+        }
+    }
+
     fun deleteWorkspaceItem(target: WorkspaceItem) {
         viewModelScope.launch {
             try {
@@ -680,7 +737,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 if (openIndex != -1) {
                     closeTabDirectly(openIndex)
                 }
-                _uiState.update { it.copy(itemToDelete = null, infoMessage = "Deleted ${target.name}") }
+                _uiState.update { it.copy(itemToDelete = null, infoMessage = "${strings().delete}: ${target.name}") }
                 loadWorkspaceItems()
             } catch (e: Throwable) {
                 _uiState.update { it.copy(errorMessage = "Delete failed: ${e.localizedMessage}") }
@@ -724,7 +781,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 openTabs = tabManager.openTabs.toList(),
                 showLanguageDialog = false,
-                infoMessage = "Language set to ${language.name}"
+                infoMessage = "${language.name}"
             )
         }
     }
@@ -738,7 +795,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 selection = TextRange(targetOffset)
             )
         )
-        _uiState.update { it.copy(showGoToLineDialog = false) }
+        _uiState.update {
+            it.copy(
+                showGoToLineDialog = false,
+                scrollToCursorTrigger = it.scrollToCursorTrigger + 1
+            )
+        }
     }
 
     // Search & Replace
@@ -776,17 +838,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun performSearch(query: String) {
         val text = _uiState.value.editorValue.text
-        val matches = SearchEngine.findMatches(
-            text = text,
-            query = query,
-            matchCase = _uiState.value.matchCase,
-            wholeWord = _uiState.value.wholeWord,
-            useRegex = _uiState.value.useRegex
-        )
+        val regexValid = SearchEngine.isValidRegex(query, _uiState.value.useRegex)
+        val matches = if (regexValid) {
+            SearchEngine.findMatches(
+                text = text,
+                query = query,
+                matchCase = _uiState.value.matchCase,
+                wholeWord = _uiState.value.wholeWord,
+                useRegex = _uiState.value.useRegex
+            )
+        } else {
+            emptyList()
+        }
 
         val newIdx = if (matches.isNotEmpty()) 0 else -1
         _uiState.update {
             it.copy(
+                isRegexError = !regexValid,
                 searchMatches = matches,
                 activeMatchIndex = newIdx
             )
@@ -820,6 +888,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 selection = TextRange(match.range.first, match.range.last + 1)
             )
         )
+        _uiState.update { it.copy(scrollToCursorTrigger = it.scrollToCursorTrigger + 1) }
     }
 
     fun replaceCurrentMatch() {
@@ -850,7 +919,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
         onEditorValueChanged(TextFieldValue(newText, TextRange(0)))
         performSearch(_uiState.value.searchQuery)
-        _uiState.update { it.copy(infoMessage = "Replaced $count occurrences") }
+        _uiState.update {
+            it.copy(infoMessage = String.format(strings().replacedOccurrences, count))
+        }
     }
 
     // Settings
@@ -861,9 +932,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // Dialog state toggles
-    fun setShowNewFileDialog(show: Boolean) { _uiState.update { it.copy(showNewFileDialog = show) } }
+    fun setShowNewFileDialog(show: Boolean, isFolder: Boolean = false) {
+        _uiState.update {
+            it.copy(showNewFileDialog = show, newItemInitialIsFolder = isFolder)
+        }
+    }
     fun setShowGoToLineDialog(show: Boolean) { _uiState.update { it.copy(showGoToLineDialog = show) } }
-    fun setShowFilePropertiesDialog(show: Boolean) { _uiState.update { it.copy(showFilePropertiesDialog = show) } }
+    fun setShowFilePropertiesDialog(show: Boolean, workspaceItem: WorkspaceItem? = null) {
+        _uiState.update {
+            it.copy(
+                showFilePropertiesDialog = show,
+                propertiesTargetItem = if (show) workspaceItem else null
+            )
+        }
+    }
     fun setShowLanguageDialog(show: Boolean) { _uiState.update { it.copy(showLanguageDialog = show) } }
     fun setShowSettingsDialog(show: Boolean) { _uiState.update { it.copy(showSettingsDialog = show) } }
     fun setShowShortcutsDialog(show: Boolean) { _uiState.update { it.copy(showShortcutsDialog = show) } }
@@ -1141,7 +1223,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     openTabs = tabManager.openTabs.toList(),
                     lastAutoSaveTimestamp = timestamp,
                     isAutoSaving = false,
-                    autoSaveStatusText = "Saved"
+                    autoSaveStatusText = strings().saved
                 )
             }
         } catch (_: Throwable) {

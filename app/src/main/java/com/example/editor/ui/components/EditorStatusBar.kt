@@ -79,13 +79,13 @@ fun EditorStatusBar(
             } else if (activeTab != null && activeTab.isModified) {
                 Icon(
                     imageVector = Icons.Default.Circle,
-                    contentDescription = "Unsaved Changes",
-                    tint = Color(0xFFE5A00D), // Amber
+                    contentDescription = strings.unsavedChanges,
+                    tint = Color(0xFFE5A00D),
                     modifier = Modifier.size(8.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = strings.autoSaving,
+                    text = strings.unsavedChanges,
                     fontSize = 11.sp,
                     color = Color(0xFFE5A00D)
                 )

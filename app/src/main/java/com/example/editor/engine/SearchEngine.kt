@@ -17,6 +17,16 @@ data class SearchMatch(
  */
 object SearchEngine {
 
+    fun isValidRegex(query: String, useRegex: Boolean): Boolean {
+        if (!useRegex || query.isEmpty()) return true
+        return try {
+            Pattern.compile(query)
+            true
+        } catch (_: PatternSyntaxException) {
+            false
+        }
+    }
+
     fun findMatches(
         text: String,
         query: String,

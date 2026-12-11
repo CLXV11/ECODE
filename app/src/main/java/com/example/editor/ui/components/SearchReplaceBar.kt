@@ -50,6 +50,7 @@ fun SearchReplaceBar(
     useRegex: Boolean,
     currentMatchIndex: Int,
     totalMatches: Int,
+    isRegexError: Boolean = false,
     onQueryChange: (String) -> Unit,
     onReplaceChange: (String) -> Unit,
     onToggleMatchCase: () -> Unit,
@@ -84,6 +85,7 @@ fun SearchReplaceBar(
                     value = query,
                     onValueChange = onQueryChange,
                     placeholder = { Text(strings.findPlaceholder, fontSize = 13.sp) },
+                    isError = isRegexError,
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -103,34 +105,48 @@ fun SearchReplaceBar(
 
                 // Match count indicator
                 Text(
-                    text = if (totalMatches > 0) "${currentMatchIndex + 1}/$totalMatches" else "0/0",
+                    text = when {
+                        isRegexError -> "!"
+                        totalMatches > 0 -> "${currentMatchIndex + 1}/$totalMatches"
+                        else -> "0/0"
+                    },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (totalMatches > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        isRegexError -> MaterialTheme.colorScheme.error
+                        totalMatches > 0 -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
 
                 IconButton(
                     onClick = onPreviousMatch,
-                    enabled = totalMatches > 0,
-                    modifier = Modifier.size(36.dp)
+                    enabled = totalMatches > 0
                 ) {
                     Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousMatch)
                 }
 
                 IconButton(
                     onClick = onNextMatch,
-                    enabled = totalMatches > 0,
-                    modifier = Modifier.size(36.dp)
+                    enabled = totalMatches > 0
                 ) {
                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextMatch)
                 }
 
                 IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.size(36.dp)
+                    onClick = onClose
                 ) {
                     Icon(Icons.Default.Close, contentDescription = strings.closeSearch)
                 }
+            }
+
+            if (isRegexError) {
+                Text(
+                    text = strings.invalidRegex,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 6.dp, top = 2.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -163,7 +179,7 @@ fun SearchReplaceBar(
                     onClick = onReplaceCurrent,
                     enabled = totalMatches > 0,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(38.dp),
+                    modifier = Modifier.height(40.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
                 ) {
                     Text(strings.replace, fontSize = 12.sp, maxLines = 1, softWrap = false)
@@ -175,7 +191,7 @@ fun SearchReplaceBar(
                     onClick = onReplaceAll,
                     enabled = totalMatches > 0,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(38.dp),
+                    modifier = Modifier.height(40.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
                 ) {
                     Text(strings.replaceAll, fontSize = 12.sp, maxLines = 1, softWrap = false)

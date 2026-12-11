@@ -91,14 +91,14 @@ fun KeyboardShortcutsDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Filter shortcuts...", fontSize = 13.sp) },
+                    placeholder = { Text(strings.filterShortcutsPlaceholder, fontSize = 13.sp) },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Search, contentDescription = strings.findPlaceholder, modifier = Modifier.size(18.dp))
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Clear, contentDescription = strings.clear, modifier = Modifier.size(18.dp))
                             }
                         }
                     },
@@ -149,7 +149,7 @@ fun KeyboardShortcutsDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    "No shortcuts match your search",
+                                    strings.noShortcutsMatch,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp
                                 )

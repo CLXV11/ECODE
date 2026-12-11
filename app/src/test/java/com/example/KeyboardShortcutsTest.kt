@@ -302,6 +302,62 @@ class KeyboardShortcutsTest {
         assertEquals("first line\nthird line", deleted)
     }
 
+    @Test
+    fun testCtrlH_triggersSearch() {
+        var searched = false
+        val actions = createMockActions(onSearch = { searched = true })
+
+        val event = createKeyEvent(
+            android.view.KeyEvent.KEYCODE_H,
+            metaState = android.view.KeyEvent.META_CTRL_ON
+        )
+
+        assertTrue(EditorShortcuts.handleKeyEvent(event, actions))
+        assertTrue(searched)
+    }
+
+    @Test
+    fun testCtrlR_triggersRunPreview() {
+        var ranPreview = false
+        val actions = createMockActions(onRunPreview = { ranPreview = true })
+
+        val event = createKeyEvent(
+            android.view.KeyEvent.KEYCODE_R,
+            metaState = android.view.KeyEvent.META_CTRL_ON
+        )
+
+        assertTrue(EditorShortcuts.handleKeyEvent(event, actions))
+        assertTrue(ranPreview)
+    }
+
+    @Test
+    fun testCtrlComma_triggersOpenSettings() {
+        var openedSettings = false
+        val actions = createMockActions(onOpenSettings = { openedSettings = true })
+
+        val event = createKeyEvent(
+            android.view.KeyEvent.KEYCODE_COMMA,
+            metaState = android.view.KeyEvent.META_CTRL_ON
+        )
+
+        assertTrue(EditorShortcuts.handleKeyEvent(event, actions))
+        assertTrue(openedSettings)
+    }
+
+    @Test
+    fun testCtrlShiftK_triggersDeleteLine() {
+        var deletedLine = false
+        val actions = createMockActions(onDeleteLine = { deletedLine = true })
+
+        val event = createKeyEvent(
+            android.view.KeyEvent.KEYCODE_K,
+            metaState = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_SHIFT_ON
+        )
+
+        assertTrue(EditorShortcuts.handleKeyEvent(event, actions))
+        assertTrue(deletedLine)
+    }
+
     private fun createMockActions(
         onSave: () -> Unit = {},
         onSaveAs: (() -> Unit)? = null,
@@ -316,7 +372,9 @@ class KeyboardShortcutsTest {
         onDeleteLine: () -> Unit = {},
         onToggleComment: () -> Unit = {},
         onIndent: () -> Unit = {},
-        onDedent: () -> Unit = {}
+        onDedent: () -> Unit = {},
+        onRunPreview: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
     ): EditorShortcutActions {
         return EditorShortcutActions(
             onSave = onSave,
@@ -332,7 +390,9 @@ class KeyboardShortcutsTest {
             onDeleteLine = onDeleteLine,
             onToggleComment = onToggleComment,
             onIndent = onIndent,
-            onDedent = onDedent
+            onDedent = onDedent,
+            onRunPreview = onRunPreview,
+            onOpenSettings = onOpenSettings
         )
     }
 }

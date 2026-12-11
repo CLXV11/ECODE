@@ -6,6 +6,7 @@ import com.example.editor.engine.AutoIndent
 import com.example.editor.engine.BracketHelper
 import com.example.editor.engine.EditorState
 import com.example.editor.engine.SearchEngine
+import com.example.editor.engine.SimpleCodeFormatter
 import com.example.editor.io.EncodingDetector
 import com.example.editor.syntax.LanguageDefinition
 import com.example.editor.syntax.LanguageRegistry
@@ -185,5 +186,30 @@ class EditorEngineTest {
         )
         assertTrue(cssPayload.htmlToLoad.contains("<style>"))
         assertTrue(cssPayload.htmlToLoad.contains("theme.css"))
+    }
+
+    @Test
+    fun testSimpleCodeFormatter_braceAndWhitespace() {
+        val rawKotlin = "fun greet() {\nval msg = \"}\"\nif (true) {\nprintln(msg)\n}\n}"
+        val formattedKotlin = SimpleCodeFormatter.formatCode(rawKotlin, LanguageRegistry.KOTLIN, indentSpaces = 4, useSpaces = true)
+        assertEquals(
+            "fun greet() {\n    val msg = \"}\"\n    if (true) {\n        println(msg)\n    }\n}",
+            formattedKotlin
+        )
+
+        val rawPython = "def f():   \r\n    return 1  \r\n"
+        val formattedPython = SimpleCodeFormatter.formatCode(rawPython, LanguageRegistry.PYTHON, indentSpaces = 4, useSpaces = true)
+        assertEquals("def f():\n    return 1\n", formattedPython)
+    }
+
+    @Test
+    fun testSearchEngine_regexValidation() {
+        assertTrue(SearchEngine.isValidRegex("", useRegex = true))
+        assertTrue(SearchEngine.isValidRegex("[a-z]+", useRegex = true))
+        assertFalse(SearchEngine.isValidRegex("[unclosed", useRegex = true))
+        assertTrue(SearchEngine.isValidRegex("[unclosed", useRegex = false))
+
+        val brokenMatches = SearchEngine.findMatches("abc", "[unclosed", matchCase = false, wholeWord = false, useRegex = true)
+        assertTrue(brokenMatches.isEmpty())
     }
 }

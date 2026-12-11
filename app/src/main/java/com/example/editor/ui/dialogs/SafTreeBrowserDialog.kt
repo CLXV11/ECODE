@@ -1,14 +1,14 @@
 package com.example.editor.ui.dialogs
 
-import android.content.Context
 import android.net.Uri
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,15 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,7 +36,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.editor.io.SafDocumentInfo
 import com.example.editor.io.SafStorageManager
+import com.example.editor.settings.LocalAppStrings
 import com.example.editor.syntax.LanguageIcon
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -72,8 +71,10 @@ fun SafTreeBrowserDialog(
     onOpenDocument: (Uri) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
-    var currentUri by remember { mutableStateOf(treeUri) }
+    var uriStack by remember(treeUri) { mutableStateOf(listOf(treeUri)) }
+    val currentUri = uriStack.last()
     var documents by remember { mutableStateOf<List<SafDocumentInfo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -110,6 +111,10 @@ fun SafTreeBrowserDialog(
         loadTree(currentUri)
     }
 
+    BackHandler(enabled = uriStack.size > 1) {
+        uriStack = uriStack.dropLast(1)
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -134,16 +139,27 @@ fun SafTreeBrowserDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
+                        if (uriStack.size > 1) {
+                            IconButton(onClick = { uriStack = uriStack.dropLast(1) }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = strings.upToParent,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = currentFolderInfo?.name ?: "External Folder",
+                                text = currentFolderInfo?.name ?: strings.externalFolder,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 maxLines = 1,
@@ -158,20 +174,22 @@ fun SafTreeBrowserDialog(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "SAF Persistent Permission Active",
+                                    text = strings.safPermissionActive,
                                     fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.tertiary
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
 
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { showNewFileDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Create Document")
+                            Icon(Icons.Default.Add, contentDescription = strings.createExternalDoc)
                         }
                         IconButton(onClick = { loadTree(currentUri) }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                            Icon(Icons.Default.Refresh, contentDescription = strings.refresh)
                         }
                     }
                 }
@@ -213,7 +231,7 @@ fun SafTreeBrowserDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "No files or subfolders found in this directory",
+                                    text = strings.safDirectoryEmpty,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp
                                 )
@@ -227,7 +245,9 @@ fun SafTreeBrowserDialog(
                                         dateFormat = dateFormat,
                                         onClick = {
                                             if (doc.isDirectory) {
-                                                currentUri = doc.uri
+                                                if (doc.uri != currentUri) {
+                                                    uriStack = uriStack + doc.uri
+                                                }
                                             } else {
                                                 onOpenDocument(doc.uri)
                                                 onDismiss()
@@ -250,7 +270,7 @@ fun SafTreeBrowserDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Close")
+                        Text(strings.close)
                     }
                 }
             }
@@ -318,19 +338,22 @@ private fun SafDocumentRow(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (doc.isDirectory) {
             Icon(
                 imageVector = Icons.Default.Folder,
-                contentDescription = "Folder",
+                contentDescription = strings.folderLabel,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
@@ -372,7 +395,7 @@ private fun SafDocumentRow(
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.Default.Lock,
-                        contentDescription = "Read Only",
+                        contentDescription = strings.readOnly,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(12.dp)
                     )
@@ -381,23 +404,22 @@ private fun SafDocumentRow(
         }
 
         Box {
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier.size(32.dp)
-            ) {
+            IconButton(onClick = { menuExpanded = true }) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
+                    contentDescription = strings.optionsLabel,
                     modifier = Modifier.size(18.dp)
                 )
             }
 
             DropdownMenu(
                 expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false }
+                onDismissRequest = { menuExpanded = false },
+                shape = RoundedCornerShape(18.dp)
             ) {
                 DropdownMenuItem(
-                    text = { Text("Open") },
+                    text = { Text(strings.openAction) },
+                    leadingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onClick()
@@ -405,7 +427,7 @@ private fun SafDocumentRow(
                 )
                 if (doc.canWrite) {
                     DropdownMenuItem(
-                        text = { Text("Rename") },
+                        text = { Text(strings.renameFile) },
                         leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
@@ -413,7 +435,7 @@ private fun SafDocumentRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete") },
+                        text = { Text(strings.delete) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                         onClick = {
                             menuExpanded = false

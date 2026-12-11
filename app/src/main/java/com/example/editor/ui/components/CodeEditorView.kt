@@ -1,43 +1,56 @@
 package com.example.editor.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,24 +59,12 @@ import com.example.editor.engine.BracketHelper
 import com.example.editor.engine.EditorState
 import com.example.editor.settings.EditorFont
 import com.example.editor.settings.EditorSettings
+import com.example.editor.settings.LocalAppStrings
 import com.example.editor.shortcuts.EditorShortcutActions
 import com.example.editor.shortcuts.EditorShortcuts
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import com.example.editor.syntax.LanguageDefinition
 import com.example.editor.syntax.SyntaxTheme
 import com.example.editor.syntax.SyntaxVisualTransformation
-
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 
 @Composable
@@ -76,10 +77,12 @@ fun CodeEditorView(
     searchRanges: List<IntRange> = emptyList(),
     activeSearchRangeIndex: Int = -1,
     shortcutActions: EditorShortcutActions? = null,
+    scrollToCursorTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val verticalScrollState = rememberScrollState()
     val horizontalScrollState = rememberScrollState()
+    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     val text = value.text
     val cursor = value.selection.start
@@ -87,10 +90,6 @@ fun CodeEditorView(
     // Compute line start offsets
     val lineOffsets = remember(text) {
         EditorState.getLineStartOffsets(text)
-    }
-
-    val currentLineNumber = remember(cursor, lineOffsets) {
-        EditorState.getLineNumberForOffset(lineOffsets, cursor)
     }
 
     val matchingBracketPositions = remember(text, cursor) {
@@ -149,6 +148,22 @@ fun CodeEditorView(
         ) {
             val containerHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
+            LaunchedEffect(scrollToCursorTrigger) {
+                if (scrollToCursorTrigger > 0) {
+                    val layout = textLayoutResult ?: return@LaunchedEffect
+                    val safeCursor = cursor.coerceIn(0, layout.layoutInput.text.length)
+                    val rect = layout.getCursorRect(safeCursor)
+                    val targetY = (rect.top - containerHeightPx * 0.25f).toInt()
+                        .coerceIn(0, verticalScrollState.maxValue)
+                    verticalScrollState.animateScrollTo(targetY)
+                    if (!settings.wordWrap && horizontalScrollState.maxValue > 0) {
+                        val targetX = (rect.left - 120f).toInt()
+                            .coerceIn(0, horizontalScrollState.maxValue)
+                        horizontalScrollState.animateScrollTo(targetX)
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -205,6 +220,14 @@ fun CodeEditorView(
                         .then(horizontalModifier)
                         .padding(start = 12.dp, end = 48.dp, top = 8.dp, bottom = 24.dp)
                 ) {
+                    val widthModifier = if (settings.wordWrap) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .widthIn(min = 600.dp)
+                    }
+
                     BasicTextField(
                         value = value,
                         onValueChange = { incoming ->
@@ -259,6 +282,7 @@ fun CodeEditorView(
 
                             onValueChange(finalValue)
                         },
+                        onTextLayout = { layout -> textLayoutResult = layout },
                         textStyle = textStyle,
                         cursorBrush = SolidColor(theme.cursor),
                         visualTransformation = visualTransformation,
@@ -273,8 +297,24 @@ fun CodeEditorView(
                                     Modifier
                                 }
                             )
-                            .fillMaxWidth()
-                            .widthIn(min = 600.dp)
+                            .then(widthModifier)
+                            .drawBehind {
+                                if (settings.highlightCurrentLine) {
+                                    val layout = textLayoutResult
+                                    if (layout != null && layout.lineCount > 0) {
+                                        val safeCursor = cursor.coerceIn(0, layout.layoutInput.text.length)
+                                        val visualLine = layout.getLineForOffset(safeCursor)
+                                            .coerceIn(0, layout.lineCount - 1)
+                                        val top = layout.getLineTop(visualLine)
+                                        val bottom = layout.getLineBottom(visualLine)
+                                        drawRect(
+                                            color = theme.currentLineBackground,
+                                            topLeft = Offset(0f, top),
+                                            size = Size(size.width, (bottom - top).coerceAtLeast(1f))
+                                        )
+                                    }
+                                }
+                            }
                     )
                 }
             }
@@ -303,6 +343,8 @@ private fun FastScrollerOverlay(
 ) {
     if (scrollState.maxValue <= 0 || containerHeightPx <= 0f) return
 
+    val strings = LocalAppStrings.current
+    val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     var isDragging by remember { mutableStateOf(false) }
 
@@ -315,6 +357,7 @@ private fun FastScrollerOverlay(
     val currentRatio = (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
     val thumbOffset = currentRatio * availableTravel
     val currentLine = (currentRatio * (totalLines - 1)).toInt() + 1
+    val badgeXOffsetPx = with(density) { (-52).dp.roundToPx() }
 
     Box(
         modifier = Modifier
@@ -349,18 +392,25 @@ private fun FastScrollerOverlay(
                 .offset { IntOffset(x = 0, y = thumbOffset.toInt()) }
                 .padding(end = 3.dp)
                 .width(if (isDragging) 8.dp else 5.dp)
-                .height(with(LocalDensity.current) { thumbHeight.toDp() })
+                .height(with(density) { thumbHeight.toDp() })
                 .clip(RoundedCornerShape(6.dp))
-                .background(if (isDragging) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.50f))
+                .background(
+                    if (isDragging) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                    }
+                )
         )
 
         // Line number badge during fast scrub
         if (isDragging) {
             Surface(
                 modifier = Modifier
+                    .align(Alignment.TopEnd)
                     .offset {
                         IntOffset(
-                            x = -130,
+                            x = badgeXOffsetPx,
                             y = (thumbOffset + thumbHeight / 2 - 20).toInt().coerceAtLeast(10)
                         )
                     },
@@ -369,11 +419,13 @@ private fun FastScrollerOverlay(
                 shadowElevation = 6.dp
             ) {
                 Text(
-                    text = "Ln $currentLine / $totalLines",
+                    text = "${strings.line} $currentLine / $totalLines",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

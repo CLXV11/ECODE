@@ -39,7 +39,9 @@ data class EditorShortcutActions(
     val onDeleteLine: () -> Unit,
     val onToggleComment: () -> Unit,
     val onIndent: () -> Unit,
-    val onDedent: () -> Unit
+    val onDedent: () -> Unit,
+    val onRunPreview: (() -> Unit)? = null,
+    val onOpenSettings: (() -> Unit)? = null
 )
 
 object EditorShortcuts {
@@ -50,6 +52,8 @@ object EditorShortcuts {
         EditorShortcut("save_as", "Save as / Export", "Ctrl + Shift + S", ShortcutCategory.FILE),
         EditorShortcut("new_file", "New file", "Ctrl + N", ShortcutCategory.FILE),
         EditorShortcut("close_tab", "Close active tab", "Ctrl + W", ShortcutCategory.FILE),
+        EditorShortcut("run_preview", "Run / Preview active code", "Ctrl + R", ShortcutCategory.FILE),
+        EditorShortcut("open_settings", "Open editor settings", "Ctrl + ,", ShortcutCategory.FILE),
 
         // Editing & History
         EditorShortcut("undo", "Undo edit", "Ctrl + Z", ShortcutCategory.EDITING),
@@ -64,7 +68,7 @@ object EditorShortcuts {
         EditorShortcut("dedent", "Outdent / Dedent line", "Shift + Tab", ShortcutCategory.LINE_OPS),
 
         // Navigation
-        EditorShortcut("find_replace", "Find & Replace", "Ctrl + F", ShortcutCategory.NAVIGATION),
+        EditorShortcut("find_replace", "Find & Replace", "Ctrl + F / Ctrl + H", ShortcutCategory.NAVIGATION),
         EditorShortcut("goto_line", "Go to line number", "Ctrl + G", ShortcutCategory.NAVIGATION)
     )
 
@@ -107,9 +111,21 @@ object EditorShortcuts {
                     true
                 }
 
-                // Search & Replace (Ctrl+F)
-                Key.F -> {
+                // Search & Replace (Ctrl+F / Ctrl+H)
+                Key.F, Key.H -> {
                     actions.onSearch()
+                    true
+                }
+
+                // Run Web / Code Preview (Ctrl+R)
+                Key.R -> {
+                    actions.onRunPreview?.invoke() ?: return false
+                    true
+                }
+
+                // Settings (Ctrl+,)
+                Key.Comma -> {
+                    actions.onOpenSettings?.invoke() ?: return false
                     true
                 }
 

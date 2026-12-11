@@ -31,7 +31,11 @@ class SettingsRepository(context: Context) {
             } catch (e: Exception) {
                 ThemeMode.BLACK
             },
-            editorFont = EditorFont.valueOf(prefs.getString("editorFont", EditorFont.MONOSPACE.name) ?: EditorFont.MONOSPACE.name),
+            editorFont = try {
+                EditorFont.valueOf(prefs.getString("editorFont", EditorFont.MONOSPACE.name) ?: EditorFont.MONOSPACE.name)
+            } catch (_: Exception) {
+                EditorFont.MONOSPACE
+            },
             autoSave = prefs.getBoolean("autoSave", true),
             autoSaveIntervalSeconds = prefs.getInt("autoSaveIntervalSeconds", 10),
             autoSaveToDisk = prefs.getBoolean("autoSaveToDisk", true),

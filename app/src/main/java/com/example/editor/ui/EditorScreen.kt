@@ -5,35 +5,41 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,24 +66,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import com.example.editor.settings.LocalAppStrings
-import com.example.editor.ui.components.EditorBottomBar
+import androidx.core.content.FileProvider
 import com.example.editor.engine.EditorState
+import com.example.editor.io.EditorFile
 import com.example.editor.io.RenameTarget
 import com.example.editor.runner.WebRunnerContentBuilder
 import com.example.editor.runner.WebRunnerDialog
+import com.example.editor.settings.LocalAppStrings
 import com.example.editor.settings.ThemeMode
 import com.example.editor.shortcuts.EditorShortcutActions
 import com.example.editor.shortcuts.editorKeyboardShortcuts
 import com.example.editor.syntax.LanguageDefinition
 import com.example.editor.syntax.LanguageIcon
+import com.example.editor.syntax.LanguageRegistry
 import com.example.editor.syntax.SyntaxTheme
 import com.example.editor.ui.components.AutocompletePopup
 import com.example.editor.ui.components.CodeEditorView
@@ -180,7 +183,9 @@ fun EditorScreen(
             onDeleteLine = { viewModel.deleteCurrentLine() },
             onToggleComment = { viewModel.toggleComment() },
             onIndent = { viewModel.indentSelection() },
-            onDedent = { viewModel.dedentSelection() }
+            onDedent = { viewModel.dedentSelection() },
+            onRunPreview = { viewModel.runActiveFileWebPreview() },
+            onOpenSettings = { viewModel.setShowSettingsDialog(true) }
         )
     }
 
@@ -199,8 +204,8 @@ fun EditorScreen(
                     coroutineScope.launch { drawerState.close() }
                 },
                 onNavigateUp = { viewModel.navigateWorkspaceUp() },
-                onNewFileClick = { viewModel.setShowNewFileDialog(true) },
-                onNewFolderClick = { viewModel.setShowNewFileDialog(true) },
+                onNewFileClick = { viewModel.setShowNewFileDialog(true, isFolder = false) },
+                onNewFolderClick = { viewModel.setShowNewFileDialog(true, isFolder = true) },
                 onOpenSafDocument = {
                     openDocumentLauncher.launch(arrayOf("*/*"))
                     coroutineScope.launch { drawerState.close() }
@@ -215,15 +220,30 @@ fun EditorScreen(
                 },
                 onRefresh = { viewModel.refreshWorkspace() },
                 onRenameItem = { item -> viewModel.setItemToRename(item) },
-                onDeleteItem = { item -> viewModel.setItemToDelete(item) },
+                onDeleteItem = { item -> viewModel.requestDeleteWorkspaceItem(item) },
                 onShareItem = { item ->
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(item.file))
-                        type = "text/plain"
+                    try {
+                        val contentUri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            item.file
+                        )
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            putExtra(Intent.EXTRA_STREAM, contentUri)
+                            type = "text/plain"
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "${strings.share} ${item.name}"))
+                    } catch (_: Exception) {
+                        val fallbackContent = runCatching { item.file.readText() }.getOrDefault(item.name)
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            putExtra(Intent.EXTRA_TEXT, fallbackContent)
+                            type = "text/plain"
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "${strings.share} ${item.name}"))
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, "Share ${item.name}"))
                 },
-                onPropertiesItem = { viewModel.setShowFilePropertiesDialog(true) },
+                onPropertiesItem = { item -> viewModel.setShowFilePropertiesDialog(true, item) },
                 onRecentFileClick = { recent ->
                     viewModel.openRecentFile(recent)
                     coroutineScope.launch { drawerState.close() }
@@ -329,7 +349,7 @@ fun EditorScreen(
                                     if (drawerState.isClosed) drawerState.open() else drawerState.close()
                                 }
                             },
-                            modifier = Modifier.testTag("drawer_menu_button").size(40.dp)
+                            modifier = Modifier.testTag("drawer_menu_button")
                         ) {
                             Icon(Icons.Default.Menu, contentDescription = strings.openDrawer)
                         }
@@ -339,7 +359,7 @@ fun EditorScreen(
                         val isWebRunnable = activeTab != null && WebRunnerContentBuilder.isWebRunnable(activeTab.file.name, activeTab.language.id)
                         IconButton(
                             onClick = { viewModel.runActiveFileWebPreview() },
-                            modifier = Modifier.testTag("run_web_preview_button").size(40.dp)
+                            modifier = Modifier.testTag("run_web_preview_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
@@ -351,7 +371,7 @@ fun EditorScreen(
                         // Save file button
                         IconButton(
                             onClick = { viewModel.saveActiveFile() },
-                            modifier = Modifier.testTag("save_file_button").size(40.dp)
+                            modifier = Modifier.testTag("save_file_button")
                         ) {
                             Icon(Icons.Default.Save, contentDescription = strings.saveFile)
                         }
@@ -360,7 +380,7 @@ fun EditorScreen(
                         Box {
                             IconButton(
                                 onClick = { topMenuExpanded = true },
-                                modifier = Modifier.testTag("top_menu_overflow").size(40.dp)
+                                modifier = Modifier.testTag("top_menu_overflow")
                             ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = strings.moreOptions)
                             }
@@ -380,6 +400,7 @@ fun EditorScreen(
                                             modifier = Modifier.size(20.dp)
                                         )
                                     },
+                                    enabled = activeTab != null,
                                     onClick = {
                                         topMenuExpanded = false
                                         viewModel.formatCurrentCode()
@@ -387,7 +408,14 @@ fun EditorScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(strings.runPreview) },
-                                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    },
                                     onClick = {
                                         topMenuExpanded = false
                                         viewModel.runActiveFileWebPreview()
@@ -396,6 +424,13 @@ fun EditorScreen(
                                 if (activeTab != null) {
                                     DropdownMenuItem(
                                         text = { Text(strings.renameFile) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.DriveFileRenameOutline,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        },
                                         onClick = {
                                             topMenuExpanded = false
                                             viewModel.requestRenameActiveFile()
@@ -404,20 +439,43 @@ fun EditorScreen(
                                 }
                                 DropdownMenuItem(
                                     text = { Text(strings.newExternalFile) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.NoteAdd,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    },
                                     onClick = {
                                         topMenuExpanded = false
                                         createDocumentLauncher.launch("untitled.txt")
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(strings.fileProperties) },
-                                    onClick = {
-                                        topMenuExpanded = false
-                                        viewModel.setShowFilePropertiesDialog(true)
-                                    }
-                                )
+                                if (activeTab != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.fileProperties) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Info,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            topMenuExpanded = false
+                                            viewModel.setShowFilePropertiesDialog(true)
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(strings.settings) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Settings,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    },
                                     onClick = {
                                         topMenuExpanded = false
                                         viewModel.setShowSettingsDialog(true)
@@ -439,6 +497,14 @@ fun EditorScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(strings.shareCode) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    },
+                                    enabled = uiState.editorValue.text.isNotEmpty(),
                                     onClick = {
                                         topMenuExpanded = false
                                         val content = uiState.editorValue.text
@@ -449,13 +515,22 @@ fun EditorScreen(
                                         context.startActivity(Intent.createChooser(sendIntent, strings.shareCode))
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(strings.closeTab) },
-                                    onClick = {
-                                        topMenuExpanded = false
-                                        viewModel.requestCloseTab(uiState.activeTabIndex)
-                                    }
-                                )
+                                if (activeTab != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.closeTab) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            topMenuExpanded = false
+                                            viewModel.requestCloseTab(uiState.activeTabIndex)
+                                        }
+                                    )
+                                }
                             }
                         }
                     },
@@ -468,7 +543,7 @@ fun EditorScreen(
                 Column(
                     modifier = Modifier
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 ) {
                     // Line & Column and Auto-Save Status Bar
                     val lineOffsets = remember(uiState.editorValue.text) {
@@ -538,6 +613,7 @@ fun EditorScreen(
                         useRegex = uiState.useRegex,
                         currentMatchIndex = uiState.activeMatchIndex,
                         totalMatches = uiState.searchMatches.size,
+                        isRegexError = uiState.isRegexError,
                         onQueryChange = { q -> viewModel.setSearchQuery(q) },
                         onReplaceChange = { r -> viewModel.setReplaceQuery(r) },
                         onToggleMatchCase = { viewModel.toggleMatchCase() },
@@ -561,6 +637,7 @@ fun EditorScreen(
                     searchRanges = uiState.searchMatches.map { it.range },
                     activeSearchRangeIndex = uiState.activeMatchIndex,
                     shortcutActions = shortcutActions,
+                    scrollToCursorTrigger = uiState.scrollToCursorTrigger,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -570,17 +647,18 @@ fun EditorScreen(
     // Dialogs
     if (uiState.showNewFileDialog) {
         NewFileDialog(
+            initialIsFolder = uiState.newItemInitialIsFolder,
             onConfirm = { name, isFolder -> viewModel.createWorkspaceItem(name, isFolder) },
             onDismiss = { viewModel.setShowNewFileDialog(false) }
         )
     }
 
     if (uiState.showGoToLineDialog) {
-        val totalLines = EditorState.getLineStartOffsets(uiState.editorValue.text).size
-        val currentLine = EditorState.getLineNumberForOffset(
-            EditorState.getLineStartOffsets(uiState.editorValue.text),
-            uiState.editorValue.selection.start
-        )
+        val offsets = remember(uiState.editorValue.text) {
+            EditorState.getLineStartOffsets(uiState.editorValue.text)
+        }
+        val totalLines = offsets.size
+        val currentLine = EditorState.getLineNumberForOffset(offsets, uiState.editorValue.selection.start)
         GoToLineDialog(
             totalLines = totalLines,
             currentLine = currentLine,
@@ -589,16 +667,40 @@ fun EditorScreen(
         )
     }
 
-    if (uiState.showFilePropertiesDialog && activeTab != null) {
-        val lines = EditorState.getLineStartOffsets(uiState.editorValue.text).size
-        val chars = uiState.editorValue.text.length
-        FilePropertiesDialog(
-            file = activeTab.file,
-            language = activeLanguage,
-            lineCount = lines,
-            characterCount = chars,
-            onDismiss = { viewModel.setShowFilePropertiesDialog(false) }
-        )
+    if (uiState.showFilePropertiesDialog) {
+        val targetItem = uiState.propertiesTargetItem
+        if (targetItem != null) {
+            val targetLanguage = LanguageRegistry.detectLanguage(targetItem.name)
+            val contentText = if (!targetItem.isDirectory) {
+                runCatching { targetItem.file.readText() }.getOrDefault("")
+            } else {
+                ""
+            }
+            val lines = if (targetItem.isDirectory) 0 else EditorState.getLineStartOffsets(contentText).size
+            val chars = contentText.length
+            FilePropertiesDialog(
+                file = EditorFile(
+                    name = targetItem.name,
+                    absolutePath = targetItem.file.absolutePath,
+                    fileSize = targetItem.sizeBytes,
+                    lastModified = targetItem.lastModified
+                ),
+                language = targetLanguage,
+                lineCount = lines,
+                characterCount = chars,
+                onDismiss = { viewModel.setShowFilePropertiesDialog(false) }
+            )
+        } else if (activeTab != null) {
+            val lines = EditorState.getLineStartOffsets(uiState.editorValue.text).size
+            val chars = uiState.editorValue.text.length
+            FilePropertiesDialog(
+                file = activeTab.file,
+                language = activeLanguage,
+                lineCount = lines,
+                characterCount = chars,
+                onDismiss = { viewModel.setShowFilePropertiesDialog(false) }
+            )
+        }
     }
 
     if (uiState.showLanguageDialog) {

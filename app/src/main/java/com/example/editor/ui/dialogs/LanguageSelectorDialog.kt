@@ -19,10 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -71,7 +75,7 @@ fun LanguageSelectorDialog(
     }
 
     val mobileIds = remember {
-        setOf("kotlin", "java", "swift", "dart", "csharp", "objective-c")
+        setOf("kotlin", "java", "swift", "dart", "csharp", "objectivec", "objectivecpp")
     }
 
     val filteredLanguages = remember(searchQuery, selectedFilter) {
@@ -115,13 +119,13 @@ fun LanguageSelectorDialog(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Programming Languages",
+                        text = strings.programmingLanguages,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "لغات البرمجة وشعاراتها الرسمية",
+                        text = strings.programmingLanguagesSubtitle,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -134,11 +138,11 @@ fun LanguageSelectorDialog(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text(strings.searchLanguagePlaceholder, fontSize = 12.sp) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.size(20.dp)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = strings.findPlaceholder, modifier = Modifier.size(20.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Close, contentDescription = strings.clear, modifier = Modifier.size(18.dp))
                             }
                         }
                     },
@@ -149,7 +153,7 @@ fun LanguageSelectorDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Quick Category Filters
+                // Quick Category Filters (no emojis — clean Material Icons + localized labels)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -157,18 +161,25 @@ fun LanguageSelectorDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "Popular" to "⭐ ${strings.categoryPopular}",
-                        "All" to strings.categoryAll,
-                        "Web" to "🌐 ${strings.categoryWeb}",
-                        "Mobile" to "📱 ${strings.categoryMobile}"
-                    ).forEach { (id, label) ->
+                        Triple("Popular", strings.categoryPopular, Icons.Default.Star),
+                        Triple("All", strings.categoryAll, Icons.Default.Apps),
+                        Triple("Web", strings.categoryWeb, Icons.Default.Language),
+                        Triple("Mobile", strings.categoryMobile, Icons.Default.PhoneAndroid)
+                    ).forEach { (id, label, icon) ->
                         FilterChip(
                             selected = selectedFilter == id && searchQuery.isEmpty(),
                             onClick = {
                                 selectedFilter = id
                                 searchQuery = ""
                             },
-                            label = { Text(label, fontSize = 11.sp) }
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                         )
                     }
                 }

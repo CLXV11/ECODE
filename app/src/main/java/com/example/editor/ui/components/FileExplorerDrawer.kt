@@ -1,5 +1,8 @@
 package com.example.editor.ui.components
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,37 +10,37 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -57,31 +61,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import com.example.R
 import com.example.editor.io.RecentFileItem
 import com.example.editor.io.WorkspaceItem
 import com.example.editor.runner.WebRunnerContentBuilder
+import com.example.editor.settings.LocalAppStrings
 import com.example.editor.syntax.LanguageIcon
 import com.example.editor.syntax.LanguageRegistry
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
-import com.example.editor.settings.LocalAppStrings
 
 @Composable
 fun FileExplorerDrawer(
@@ -130,7 +128,7 @@ fun FileExplorerDrawer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
+                    .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -138,17 +136,20 @@ fun FileExplorerDrawer(
                     text = strings.explorer,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
-                Row {
-                    IconButton(onClick = onNewFileClick, modifier = Modifier.size(36.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onNewFileClick) {
                         Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = strings.newFile)
                     }
-                    IconButton(onClick = onNewFolderClick, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onNewFolderClick) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = strings.newFolder)
                     }
-                    IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onRefresh) {
                         Icon(Icons.Default.Refresh, contentDescription = strings.refresh)
                     }
                 }
@@ -162,13 +163,13 @@ fun FileExplorerDrawer(
                 Tab(
                     selected = selectedSection == 0,
                     onClick = { selectedSection = 0 },
-                    text = { Text(strings.workspace, fontSize = 13.sp) },
+                    text = { Text(strings.workspace, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     icon = { Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 Tab(
                     selected = selectedSection == 1,
                     onClick = { selectedSection = 1 },
-                    text = { Text(strings.recents, fontSize = 13.sp) },
+                    text = { Text(strings.recents, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
             }
@@ -184,13 +185,14 @@ fun FileExplorerDrawer(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .clickable { onNavigateUp() }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Up",
+                                    contentDescription = strings.upToParent,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -254,37 +256,52 @@ fun FileExplorerDrawer(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                androidx.compose.material3.OutlinedButton(
+                                OutlinedButton(
                                     onClick = onOpenSafDocument,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.openFile, fontSize = 12.sp, maxLines = 1)
+                                    Text(
+                                        text = strings.openFile,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
-                                androidx.compose.material3.OutlinedButton(
+                                OutlinedButton(
                                     onClick = onOpenSafTree,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.folderTree, fontSize = 12.sp, maxLines = 1)
+                                    Text(
+                                        text = strings.folderTree,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            androidx.compose.material3.OutlinedButton(
+                            OutlinedButton(
                                 onClick = onOpenSafCreateDocument,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.createExternalDoc, fontSize = 12.sp, maxLines = 1)
+                                Text(
+                                    text = strings.createExternalDoc,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -311,7 +328,8 @@ fun FileExplorerDrawer(
                                     dateFormat = dateFormat,
                                     onClick = { onRecentFileClick(item) },
                                     onRename = { onRenameRecent(item) },
-                                    onRemove = { onRemoveRecentFile(item) }
+                                    onRemove = { onRemoveRecentFile(item) },
+                                    onRunWebFile = onRunRecentWebFile?.let { cb -> { cb(item) } }
                                 )
                             }
                         }
@@ -323,20 +341,19 @@ fun FileExplorerDrawer(
             HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
             val context = LocalContext.current
             Surface(
+                onClick = {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CLXV11")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "https://github.com/CLXV11", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable {
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CLXV11")).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(intent)
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "https://github.com/CLXV11", Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
             ) {
@@ -355,7 +372,7 @@ fun FileExplorerDrawer(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_github),
-                            contentDescription = "GitHub Profile",
+                            contentDescription = "GitHub",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
@@ -371,26 +388,28 @@ fun FileExplorerDrawer(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "الدعم والتواصل / Support",
+                            text = strings.support,
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Icon(
                         imageVector = Icons.Default.OpenInNew,
-                        contentDescription = "Open GitHub",
+                        contentDescription = strings.openLink,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
             // Community Links Row (Telegram & Discord)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Telegram
@@ -405,27 +424,31 @@ fun FileExplorerDrawer(
                             Toast.makeText(context, "https://t.me/EPCD11", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_telegram),
-                            contentDescription = "Telegram",
+                            contentDescription = strings.telegramChannel,
                             tint = Color(0xFF2AABEE),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Telegram",
-                            fontSize = 11.sp,
+                            text = strings.telegramChannel,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -442,27 +465,31 @@ fun FileExplorerDrawer(
                             Toast.makeText(context, "https://discord.gg/FkssmYFY", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_discord),
-                            contentDescription = "Discord",
+                            contentDescription = strings.discordServer,
                             tint = Color(0xFF5865F2),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Discord",
-                            fontSize = 11.sp,
+                            text = strings.discordServer,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -491,13 +518,13 @@ private fun WorkspaceItemRow(
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (item.isDirectory) {
             Icon(
                 imageVector = Icons.Default.Folder,
-                contentDescription = "Folder",
+                contentDescription = strings.folderLabel,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
@@ -522,7 +549,7 @@ private fun WorkspaceItemRow(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (item.isDirectory) "Directory" else item.languageName,
+                    text = if (item.isDirectory) strings.directory else item.languageName,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -539,12 +566,11 @@ private fun WorkspaceItemRow(
 
         Box {
             IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier.size(32.dp)
+                onClick = { menuExpanded = true }
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
+                    contentDescription = strings.optionsLabel,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -565,7 +591,8 @@ private fun WorkspaceItemRow(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text(strings.openFile) },
+                    text = { Text(strings.openAction) },
+                    leadingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onClick()
@@ -573,6 +600,7 @@ private fun WorkspaceItemRow(
                 )
                 DropdownMenuItem(
                     text = { Text(strings.renameFile) },
+                    leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onRename()
@@ -580,6 +608,7 @@ private fun WorkspaceItemRow(
                 )
                 DropdownMenuItem(
                     text = { Text(strings.delete) },
+                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onDelete()
@@ -588,6 +617,7 @@ private fun WorkspaceItemRow(
                 if (!item.isDirectory) {
                     DropdownMenuItem(
                         text = { Text(strings.share) },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             onShare()
@@ -596,6 +626,7 @@ private fun WorkspaceItemRow(
                 }
                 DropdownMenuItem(
                     text = { Text(strings.properties) },
+                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onProperties()
@@ -625,7 +656,7 @@ private fun RecentFileRow(
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LanguageIcon(
@@ -652,9 +683,9 @@ private fun RecentFileRow(
         }
 
         Box {
-            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = { menuExpanded = true }) {
                 Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
+                    imageVector = Icons.Default.MoreVert,
                     contentDescription = strings.moreOptions,
                     modifier = Modifier.size(18.dp)
                 )
@@ -676,7 +707,8 @@ private fun RecentFileRow(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text(strings.openFile) },
+                    text = { Text(strings.openAction) },
+                    leadingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onClick()
@@ -691,7 +723,7 @@ private fun RecentFileRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text(strings.delete) },
+                    text = { Text(strings.removeFromRecents) },
                     leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
