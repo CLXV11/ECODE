@@ -151,7 +151,7 @@ data class AppStrings(
     val telegramChannel: String = "Telegram",
     val telegramHandle: String = "t.me/EPCD11",
     val discordServer: String = "Discord",
-    val discordInvite: String = "discord.gg/FkssmYFY",
+    val discordInvite: String = "discord.com/users/1533283658373267509",
     val openLink: String = "Open Link",
     val directory: String = "Directory",
     val externalFolder: String = "External Folder",
@@ -186,7 +186,11 @@ data class AppStrings(
     val findAndReplaceLabel: String = "Find and Replace",
     val goToLineShort: String = "Go to Line",
     val noOpenFileToClose: String = "No active tab to close",
-    val optionsLabel: String = "Options"
+    val optionsLabel: String = "Options",
+    val previewHtmlOnly: String = "Preview is available for HTML files only",
+    val zoomIn: String = "Zoom In",
+    val zoomOut: String = "Zoom Out",
+    val zoomReset: String = "Reset Zoom (100%)"
 ) {
     companion object {
         val English = AppStrings(
@@ -217,7 +221,7 @@ data class AppStrings(
             folderTree = "Open Folder Tree (SAF)",
             createExternalDoc = "Create External Document",
             support = "Support & About",
-            runPreview = "Run / Preview Code",
+            runPreview = "Preview HTML",
             formatCode = "Format Code",
             saveFile = "Save File",
             save = "Save",
@@ -332,7 +336,7 @@ data class AppStrings(
             telegramChannel = "Telegram",
             telegramHandle = "t.me/EPCD11",
             discordServer = "Discord",
-            discordInvite = "discord.gg/FkssmYFY",
+            discordInvite = "discord.com/users/1533283658373267509",
             openLink = "Open Link",
             directory = "Directory",
             externalFolder = "External Folder",
@@ -367,7 +371,11 @@ data class AppStrings(
             findAndReplaceLabel = "Find and Replace",
             goToLineShort = "Go to Line",
             noOpenFileToClose = "No active tab to close",
-            optionsLabel = "Options"
+            optionsLabel = "Options",
+            previewHtmlOnly = "Preview is available for HTML files only",
+            zoomIn = "Zoom In",
+            zoomOut = "Zoom Out",
+            zoomReset = "Reset Zoom (100%)"
         )
 
         val Arabic = AppStrings(
@@ -398,7 +406,7 @@ data class AppStrings(
             folderTree = "فتح مجلد خارجي (SAF)",
             createExternalDoc = "إنشاء مستند خارجي",
             support = "الدعم والتواصل",
-            runPreview = "تشغيل / معاينة الكود",
+            runPreview = "معاينة HTML",
             formatCode = "تنسيق الكود",
             saveFile = "حفظ الملف",
             save = "حفظ",
@@ -513,7 +521,7 @@ data class AppStrings(
             telegramChannel = "تيلغرام",
             telegramHandle = "t.me/EPCD11",
             discordServer = "ديسكورد",
-            discordInvite = "discord.gg/FkssmYFY",
+            discordInvite = "discord.com/users/1533283658373267509",
             openLink = "فتح الرابط",
             directory = "مجلد",
             externalFolder = "مجلد خارجي",
@@ -548,7 +556,11 @@ data class AppStrings(
             findAndReplaceLabel = "البحث والاستبدال",
             goToLineShort = "انتقال إلى سطر",
             noOpenFileToClose = "لا يوجد تبويب مفتوح لإغلاقه",
-            optionsLabel = "خيارات"
+            optionsLabel = "خيارات",
+            previewHtmlOnly = "المعاينة متاحة لملفات HTML فقط",
+            zoomIn = "تكبير النص",
+            zoomOut = "تصغير النص",
+            zoomReset = "إعادة ضبط التكبير (100%)"
         )
 
         fun forLanguage(langCode: String): AppStrings {

@@ -13,7 +13,8 @@ data class EditorTab(
     var content: String,
     var isModified: Boolean = false,
     var language: LanguageDefinition,
-    var cursorPosition: Int = 0
+    var cursorPosition: Int = 0,
+    var isLanguageManuallySelected: Boolean = false
 ) {
     val title: String
         get() = file.name

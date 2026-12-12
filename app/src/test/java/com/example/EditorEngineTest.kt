@@ -142,50 +142,74 @@ class EditorEngineTest {
         assertEquals("Hi", EncodingDetector.decode(utf8Bom, detectedBom))
 
         // Standard UTF-8
-        val utf8 = "Hello, CLXV11!".toByteArray(Charsets.UTF_8)
+        val utf8 = "Hello, ECODE!".toByteArray(Charsets.UTF_8)
         val detectedUtf8 = EncodingDetector.detect(utf8)
         assertFalse(detectedUtf8.hasBom)
-        assertEquals("Hello, CLXV11!", EncodingDetector.decode(utf8, detectedUtf8))
+        assertEquals("Hello, ECODE!", EncodingDetector.decode(utf8, detectedUtf8))
     }
 
     @Test
     fun testWebRunnerDetectionAndPayload() {
-        assertTrue(com.example.editor.runner.WebRunnerContentBuilder.isWebRunnable("index.html"))
-        assertTrue(com.example.editor.runner.WebRunnerContentBuilder.isWebRunnable("style.css"))
-        assertTrue(com.example.editor.runner.WebRunnerContentBuilder.isWebRunnable("script.js"))
-        assertTrue(com.example.editor.runner.WebRunnerContentBuilder.isWebRunnable("module.mjs"))
-        assertFalse(com.example.editor.runner.WebRunnerContentBuilder.isWebRunnable("main.rs"))
+        val builder = com.example.editor.runner.WebRunnerContentBuilder
+        assertTrue(builder.isWebRunnable("index.html"))
+        assertTrue(builder.isWebRunnable("page.htm"))
+        assertTrue(builder.isWebRunnable("untitled.txt", "html"))
+        assertFalse(builder.isWebRunnable("main.py"))
+        assertFalse(builder.isWebRunnable("Main.kt"))
+        assertFalse(builder.isWebRunnable("style.css"))
+        assertFalse(builder.isWebRunnable("script.js"))
+        assertFalse(builder.isWebRunnable("data.json"))
+        assertFalse(builder.isWebRunnable("main.rs"))
+        assertFalse(builder.isWebRunnable("index.html", "kotlin"))
+        assertFalse(builder.isWebRunnable("index.html", "python"))
 
-        val htmlPayload = com.example.editor.runner.WebRunnerContentBuilder.buildPayload(
+        val htmlPayload = builder.buildPayload(
             title = "index.html",
-            rawContent = "<!DOCTYPE html><html><head><title>Test</title></head><body><h1>Hello</h1></body></html>",
+            rawContent = "<!DOCTYPE html><html lang=\"en\"><head><title>Test</title></head><body><h1>Hello</h1></body></html>",
             fileType = com.example.editor.runner.WebFileType.HTML,
             fileDir = null,
+            workspaceRoot = null,
             openTabs = emptyList()
         )
-        assertTrue(htmlPayload.htmlToLoad.contains("CLXV11_Bridge"))
+        assertEquals("${builder.VIRTUAL_BASE_ORIGIN}/", htmlPayload.baseUrl)
+        assertTrue(htmlPayload.htmlToLoad.contains("ECODE_Bridge"))
+        assertTrue(htmlPayload.htmlToLoad.contains("performance.now()"))
+        assertTrue(htmlPayload.htmlToLoad.contains("Date.now()"))
         assertTrue(htmlPayload.htmlToLoad.contains("<h1>Hello</h1>"))
 
-        val jsPayload = com.example.editor.runner.WebRunnerContentBuilder.buildPayload(
-            title = "calc.js",
-            rawContent = "console.log('Result:', 1 + 2);",
-            fileType = com.example.editor.runner.WebFileType.JAVASCRIPT,
+        val fragmentPayload = builder.buildPayload(
+            title = "snippet.html",
+            rawContent = "<div class=\"card\">Snippet</div>",
+            fileType = com.example.editor.runner.WebFileType.HTML,
             fileDir = null,
+            workspaceRoot = null,
             openTabs = emptyList()
         )
-        assertTrue(jsPayload.htmlToLoad.contains("CLXV11_Bridge"))
-        assertTrue(jsPayload.htmlToLoad.contains("calc.js"))
-        assertTrue(jsPayload.htmlToLoad.contains("1 + 2"))
+        assertTrue(fragmentPayload.htmlToLoad.contains("<!DOCTYPE html>"))
+        assertTrue(fragmentPayload.htmlToLoad.contains("ECODE_Bridge"))
+        assertTrue(fragmentPayload.htmlToLoad.contains("<div class=\"card\">Snippet</div>"))
+    }
 
-        val cssPayload = com.example.editor.runner.WebRunnerContentBuilder.buildPayload(
-            title = "theme.css",
-            rawContent = "body { background: #000; color: #fff; }",
-            fileType = com.example.editor.runner.WebFileType.CSS,
-            fileDir = null,
-            openTabs = emptyList()
-        )
-        assertTrue(cssPayload.htmlToLoad.contains("<style>"))
-        assertTrue(cssPayload.htmlToLoad.contains("theme.css"))
+    @Test
+    fun testRealtimeContentLanguageDetection() {
+        assertEquals("plaintext", LanguageRegistry.detectLanguage("notes.txt", "").id)
+        assertTrue(LanguageRegistry.shouldAutoDetectFromContent("notes.txt"))
+        assertTrue(LanguageRegistry.shouldAutoDetectFromContent("untitled"))
+        assertFalse(LanguageRegistry.shouldAutoDetectFromContent("Main.kt"))
+        assertFalse(LanguageRegistry.shouldAutoDetectFromContent("app.py"))
+
+        assertEquals("html", LanguageRegistry.detectLanguageFromContent("<!DOCTYPE html><html><body>Hi</body></html>")?.id)
+        assertEquals("html", LanguageRegistry.detectLanguageFromContent("<div class=\"box\"><p>Text</p></div>")?.id)
+        assertEquals("python", LanguageRegistry.detectLanguageFromContent("def greet(name):\n    print(name)\n")?.id)
+        assertEquals("kotlin", LanguageRegistry.detectLanguageFromContent("fun main() {\n    println(\"Hello\")\n}")?.id)
+        assertEquals("javascript", LanguageRegistry.detectLanguageFromContent("const sum = (a, b) => a + b;\nconsole.log(sum(1, 2));")?.id)
+        assertEquals("typescript", LanguageRegistry.detectLanguageFromContent("interface User { id: number; name: string }\nconst u: User = { id: 1, name: 'A' };")?.id)
+        assertEquals("css", LanguageRegistry.detectLanguageFromContent("body {\n  display: flex;\n  color: #222;\n}")?.id)
+        assertEquals("json", LanguageRegistry.detectLanguageFromContent("{\n  \"name\": \"ecode\",\n  \"version\": 1\n}")?.id)
+        assertEquals("sql", LanguageRegistry.detectLanguageFromContent("SELECT id, name FROM users WHERE active = 1;")?.id)
+        assertEquals("cpp", LanguageRegistry.detectLanguageFromContent("#include <iostream>\nint main() { std::cout << 1; }")?.id)
+        assertEquals("rust", LanguageRegistry.detectLanguageFromContent("fn main() {\n    println!(\"hi\");\n}")?.id)
+        assertEquals(null, LanguageRegistry.detectLanguageFromContent("Just a plain English note about tomorrow."))
     }
 
     @Test

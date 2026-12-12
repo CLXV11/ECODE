@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.FormatLineSpacing
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +55,8 @@ fun EditorBottomBar(
     onInsertSymbol: (String) -> Unit,
     onSearchClick: () -> Unit,
     onGoToLineClick: () -> Unit,
+    onZoomOutClick: () -> Unit = {},
+    onZoomInClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -161,6 +165,32 @@ fun EditorBottomBar(
                     Icon(
                         imageVector = Icons.Default.FormatLineSpacing,
                         contentDescription = strings.goToLineShort,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Zoom Out
+                IconButton(
+                    onClick = onZoomOutClick,
+                    modifier = Modifier.testTag("zoom_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomOut,
+                        contentDescription = strings.zoomOut,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Zoom In
+                IconButton(
+                    onClick = onZoomInClick,
+                    modifier = Modifier.testTag("zoom_in_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomIn,
+                        contentDescription = strings.zoomIn,
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )

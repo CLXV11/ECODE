@@ -120,10 +120,10 @@ fun SettingsDialog(
                                 fontSize = 13.sp
                             )
                             Slider(
-                                value = settings.fontSizeSp.toFloat(),
+                                value = settings.fontSizeSp.toFloat().coerceIn(8f, 36f),
                                 onValueChange = { settings = settings.copy(fontSizeSp = it.toInt()) },
-                                valueRange = 10f..26f,
-                                steps = 15
+                                valueRange = 8f..36f,
+                                steps = 27
                             )
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
@@ -359,13 +359,13 @@ private fun CommunitySettingsSection(
             context = context
         )
 
-        // Discord Server Card
+        // Discord Profile Card
         CommunityChannelCard(
             title = strings.discordServer,
             handle = strings.discordInvite,
             iconRes = R.drawable.ic_discord,
             iconTint = Color(0xFF5865F2),
-            url = "https://discord.gg/FkssmYFY",
+            url = "https://discord.com/users/1533283658373267509",
             context = context
         )
     }

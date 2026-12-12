@@ -131,7 +131,7 @@ fun EditorTabBar(
                     // Close Tab Button
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .clickable { onTabClose(index) },
                         contentAlignment = Alignment.Center

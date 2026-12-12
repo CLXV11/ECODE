@@ -41,7 +41,10 @@ data class EditorShortcutActions(
     val onIndent: () -> Unit,
     val onDedent: () -> Unit,
     val onRunPreview: (() -> Unit)? = null,
-    val onOpenSettings: (() -> Unit)? = null
+    val onOpenSettings: (() -> Unit)? = null,
+    val onZoomIn: (() -> Unit)? = null,
+    val onZoomOut: (() -> Unit)? = null,
+    val onZoomReset: (() -> Unit)? = null
 )
 
 object EditorShortcuts {
@@ -69,7 +72,10 @@ object EditorShortcuts {
 
         // Navigation
         EditorShortcut("find_replace", "Find & Replace", "Ctrl + F / Ctrl + H", ShortcutCategory.NAVIGATION),
-        EditorShortcut("goto_line", "Go to line number", "Ctrl + G", ShortcutCategory.NAVIGATION)
+        EditorShortcut("goto_line", "Go to line number", "Ctrl + G", ShortcutCategory.NAVIGATION),
+        EditorShortcut("zoom_in", "Zoom in editor text", "Ctrl + +", ShortcutCategory.NAVIGATION),
+        EditorShortcut("zoom_out", "Zoom out editor text", "Ctrl + -", ShortcutCategory.NAVIGATION),
+        EditorShortcut("zoom_reset", "Reset editor zoom", "Ctrl + 0", ShortcutCategory.NAVIGATION)
     )
 
     /**
@@ -173,6 +179,24 @@ object EditorShortcuts {
                     } else {
                         false
                     }
+                }
+
+                // Zoom In (Ctrl++ / Ctrl+=)
+                Key.Plus, Key.Equals, Key.NumPadAdd -> {
+                    actions.onZoomIn?.invoke() ?: return false
+                    true
+                }
+
+                // Zoom Out (Ctrl+-)
+                Key.Minus, Key.NumPadSubtract -> {
+                    actions.onZoomOut?.invoke() ?: return false
+                    true
+                }
+
+                // Reset Zoom (Ctrl+0)
+                Key.Zero, Key.NumPad0 -> {
+                    actions.onZoomReset?.invoke() ?: return false
+                    true
                 }
 
                 else -> false

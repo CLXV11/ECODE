@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Circle
@@ -41,6 +44,8 @@ fun EditorStatusBar(
     column: Int,
     isAutoSaving: Boolean,
     autoSaveStatusText: String?,
+    fontSizeSp: Int = 14,
+    onZoomResetClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -105,7 +110,7 @@ fun EditorStatusBar(
             }
         }
 
-        // Right side: Line & Column, Encoding, Language
+        // Right side: Line & Column, Zoom, Encoding
         Row(
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -116,8 +121,30 @@ fun EditorStatusBar(
                 color = contentColor
             )
 
+            Spacer(modifier = Modifier.width(10.dp))
+
+            val zoomPercent = kotlin.math.round((fontSizeSp / 14f) * 100f).toInt()
+            Text(
+                text = "$zoomPercent%",
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (fontSizeSp != 14) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (fontSizeSp != 14) MaterialTheme.colorScheme.primary else contentColor,
+                modifier = Modifier
+                    .testTag("status_zoom_reset")
+                    .clip(RoundedCornerShape(6.dp))
+                    .then(
+                        if (onZoomResetClick != null) {
+                            Modifier.clickable { onZoomResetClick() }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+
             if (activeTab != null) {
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = activeTab.file.encodingName,
                     fontSize = 11.sp,

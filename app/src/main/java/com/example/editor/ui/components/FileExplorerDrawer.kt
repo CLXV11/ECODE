@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -110,13 +112,12 @@ fun FileExplorerDrawer(
     var selectedSection by remember { mutableIntStateOf(0) } // 0: Files, 1: Recents
     val dateFormat = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
 
-    Surface(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(320.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+    ModalDrawerSheet(
+        modifier = modifier.widthIn(max = 320.dp),
+        drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerTonalElevation = 1.dp,
+        windowInsets = WindowInsets(0, 0, 0, 0)
     ) {
         Column(
             modifier = Modifier
@@ -456,13 +457,14 @@ fun FileExplorerDrawer(
                 // Discord
                 Surface(
                     onClick = {
+                        val discordUrl = "https://discord.com/users/1533283658373267509"
                         try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/FkssmYFY")).apply {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(discordUrl)).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             context.startActivity(intent)
                         } catch (_: Exception) {
-                            Toast.makeText(context, "https://discord.gg/FkssmYFY", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, discordUrl, Toast.LENGTH_SHORT).show()
                         }
                     },
                     shape = RoundedCornerShape(14.dp),

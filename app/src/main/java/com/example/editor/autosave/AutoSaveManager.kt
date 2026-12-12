@@ -29,7 +29,8 @@ data class AutoSaveTabSnapshot(
     val cursorPosition: Int,
     val isModified: Boolean,
     val content: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val isLanguageManuallySelected: Boolean = false
 ) {
     fun toEditorTab(): EditorTab {
         val uri = uriString?.let { Uri.parse(it) }
@@ -47,7 +48,8 @@ data class AutoSaveTabSnapshot(
             content = content,
             isModified = isModified,
             language = lang,
-            cursorPosition = cursorPosition
+            cursorPosition = cursorPosition,
+            isLanguageManuallySelected = isLanguageManuallySelected
         )
     }
 }
@@ -114,6 +116,7 @@ class AutoSaveManager(context: Context) {
                     put("cursorPosition", tab.cursorPosition)
                     put("isModified", tab.isModified)
                     put("timestamp", timestamp)
+                    put("isManualLang", tab.isLanguageManuallySelected)
                 }
                 manifestArray.put(tabJson)
             }
@@ -197,7 +200,8 @@ class AutoSaveManager(context: Context) {
                             cursorPosition = obj.optInt("cursorPosition", 0),
                             isModified = obj.optBoolean("isModified", false),
                             content = content,
-                            timestamp = obj.optLong("timestamp", System.currentTimeMillis())
+                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                            isLanguageManuallySelected = obj.optBoolean("isManualLang", false)
                         )
                     )
                 }

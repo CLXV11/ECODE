@@ -41,37 +41,51 @@ object LocaleHelper {
 
     fun applyLocale(context: Context, languageCode: String) {
         try {
+            val normalizedCode = languageCode.lowercase()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val localeManager = context.getSystemService(LocaleManager::class.java)
-                if (languageCode == "system") {
-                    localeManager?.applicationLocales = LocaleList.getEmptyLocaleList()
+                val targetList = if (normalizedCode == "system") {
+                    LocaleList.getEmptyLocaleList()
                 } else {
-                    localeManager?.applicationLocales = LocaleList.forLanguageTags(languageCode)
+                    LocaleList.forLanguageTags(normalizedCode)
+                }
+                if (localeManager != null && localeManager.applicationLocales != targetList) {
+                    localeManager.applicationLocales = targetList
                 }
             }
 
-            val localeListCompat = if (languageCode == "system") {
+            val localeListCompat = if (normalizedCode == "system") {
                 LocaleListCompat.getEmptyLocaleList()
             } else {
-                LocaleListCompat.forLanguageTags(languageCode)
+                LocaleListCompat.forLanguageTags(normalizedCode)
             }
-            AppCompatDelegate.setApplicationLocales(localeListCompat)
+            if (AppCompatDelegate.getApplicationLocales() != localeListCompat) {
+                AppCompatDelegate.setApplicationLocales(localeListCompat)
+            }
 
-            // Direct Resources configuration fallback for instant UI recomposition
-            val targetLocale = when (languageCode) {
+            val targetLocale = when (normalizedCode) {
                 "ar" -> Locale("ar")
                 "en" -> Locale("en")
-                else -> {
-                    if (isSystemArabic(context)) Locale("ar") else Locale("en")
-                }
+                else -> if (isSystemArabic(context)) Locale("ar") else Locale("en")
             }
-            Locale.setDefault(targetLocale)
+            if (Locale.getDefault().language != targetLocale.language) {
+                Locale.setDefault(targetLocale)
+            }
 
-            val config = Configuration(context.resources.configuration)
-            config.setLocale(targetLocale)
-            config.setLayoutDirection(targetLocale)
-            @Suppress("DEPRECATION")
-            context.resources.updateConfiguration(config, context.resources.displayMetrics)
+            val currentConfig = context.resources.configuration
+            val currentLang = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                currentConfig.locales.get(0)?.language
+            } else {
+                @Suppress("DEPRECATION")
+                currentConfig.locale?.language
+            }
+            if (currentLang != targetLocale.language) {
+                val config = Configuration(currentConfig)
+                config.setLocale(targetLocale)
+                config.setLayoutDirection(targetLocale)
+                @Suppress("DEPRECATION")
+                context.resources.updateConfiguration(config, context.resources.displayMetrics)
+            }
         } catch (_: Exception) {
             // Graceful fallback
         }

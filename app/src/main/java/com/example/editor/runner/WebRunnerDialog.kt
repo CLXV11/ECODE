@@ -1,22 +1,25 @@
 package com.example.editor.runner
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,12 +34,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,10 +50,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
@@ -63,8 +67,6 @@ import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -75,20 +77,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
-import com.example.editor.settings.LocalAppStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,13 +107,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.editor.settings.LocalAppStrings
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Native JS Dialog state holder
 private sealed class JsDialogState {
     data class Alert(val message: String, val result: JsResult) : JsDialogState()
     data class Confirm(val message: String, val result: JsResult) : JsDialogState()
@@ -135,14 +139,35 @@ fun WebRunnerDialog(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
-    val coroutineScope = rememberCoroutineScope()
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
     var reloadTrigger by remember { mutableIntStateOf(0) }
+    var canGoBack by remember { mutableStateOf(false) }
     var activeJsDialog by remember { mutableStateOf<JsDialogState?>(null) }
     var jsEvalCode by remember { mutableStateOf("") }
     var promptInputText by remember { mutableStateOf("") }
     var loadProgress by remember { mutableIntStateOf(0) }
     var isCurrentlyLoading by remember { mutableStateOf(false) }
+    var pageLoadDurationMs by remember { mutableStateOf<Double?>(null) }
+
+    val executeEval: (String) -> Unit = { rawCode ->
+        val trimmed = rawCode.trim()
+        val wv = webViewInstance
+        if (trimmed.isNotEmpty() && wv != null) {
+            onAddLogMessage(
+                WebConsoleMessage(
+                    level = LogLevel.DEBUG,
+                    message = "> $trimmed",
+                    timestamp = System.currentTimeMillis()
+                )
+            )
+            val wrappedJs = buildReplEvalScript(trimmed)
+            wv.evaluateJavascript(wrappedJs) { rawJson ->
+                val msg = parseReplEvalResult(rawJson)
+                onAddLogMessage(msg)
+            }
+            jsEvalCode = ""
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -163,7 +188,6 @@ fun WebRunnerDialog(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Top Application Bar for Runner
                 WebRunnerTopBar(
                     payload = state.payload,
                     pageTitle = state.pageTitle,
@@ -171,11 +195,18 @@ fun WebRunnerDialog(
                     viewportMode = state.viewportMode,
                     errorCount = state.errorCount,
                     warningCount = state.warningCount,
+                    canGoBack = canGoBack,
+                    loadDurationMs = pageLoadDurationMs,
+                    onGoBack = {
+                        if (webViewInstance?.canGoBack() == true) {
+                            webViewInstance?.goBack()
+                        }
+                    },
                     onActiveTabChanged = onActiveTabChanged,
                     onViewportModeChanged = onViewportModeChanged,
                     onReload = {
+                        onClearLogs()
                         reloadTrigger++
-                        webViewInstance?.reload()
                     },
                     onOpenInBrowser = {
                         state.payload?.let { payload ->
@@ -185,7 +216,6 @@ fun WebRunnerDialog(
                     onDismiss = onDismiss
                 )
 
-                // Loading progress indicator
                 if (isCurrentlyLoading && loadProgress < 100) {
                     LinearProgressIndicator(
                         progress = { loadProgress / 100f },
@@ -199,21 +229,27 @@ fun WebRunnerDialog(
                     Spacer(modifier = Modifier.height(3.dp))
                 }
 
-                // Main Content View (Preview, Console, or Split)
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
+                    val isWideScreen = maxWidth >= 600.dp
                     val isPreviewVisible = state.activeTab == WebRunnerTab.PREVIEW
                     val isConsoleVisible = state.activeTab == WebRunnerTab.CONSOLE
                     val isSplitVisible = state.activeTab == WebRunnerTab.SPLIT
 
-                    // Keep WebPreviewContainer composed so WebView executes background scripts, Brython, and JS
                     val previewModifier = when {
                         isPreviewVisible -> Modifier.fillMaxSize()
-                        isSplitVisible -> Modifier.fillMaxWidth(0.55f).fillMaxHeight()
-                        else -> Modifier.size(1.dp).alpha(0f)
+                        isSplitVisible && isWideScreen -> Modifier
+                            .fillMaxWidth(0.55f)
+                            .fillMaxHeight()
+                        isSplitVisible -> Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.52f)
+                        else -> Modifier
+                            .size(1.dp)
+                            .alpha(0f)
                     }
 
                     Box(modifier = previewModifier) {
@@ -222,12 +258,22 @@ fun WebRunnerDialog(
                             state = state,
                             reloadTrigger = reloadTrigger,
                             onWebViewCreated = { webViewInstance = it },
-                            onProgress = { progress, loading ->
+                            onProgress = { progress, loading, durationMs, backAvailable ->
                                 loadProgress = progress
                                 isCurrentlyLoading = loading
+                                canGoBack = backAvailable
+                                if (durationMs != null) {
+                                    pageLoadDurationMs = durationMs
+                                }
                             },
-                            onJsDialog = { activeJsDialog = it },
+                            onJsDialog = { dialog ->
+                                if (dialog is JsDialogState.Prompt) {
+                                    promptInputText = dialog.defaultValue
+                                }
+                                activeJsDialog = dialog
+                            },
                             onAddLogMessage = onAddLogMessage,
+                            onClearLogs = onClearLogs,
                             onPageTitleChanged = onPageTitleChanged,
                             onActiveTabChanged = onActiveTabChanged
                         )
@@ -236,76 +282,68 @@ fun WebRunnerDialog(
                     if (isConsoleVisible) {
                         WebConsoleView(
                             logs = state.filteredLogs,
+                            totalLogsCount = state.logs.size,
                             activeFilter = state.logFilter,
                             searchQuery = state.logSearchQuery,
                             evalCode = jsEvalCode,
                             onEvalCodeChange = { jsEvalCode = it },
-                            onExecuteEval = { code ->
-                                if (code.isNotBlank() && webViewInstance != null) {
-                                    onAddLogMessage(
-                                        WebConsoleMessage(
-                                            level = LogLevel.DEBUG,
-                                            message = "> $code"
-                                        )
-                                    )
-                                    webViewInstance?.evaluateJavascript(code) { result ->
-                                        val cleanResult = if (result == "null" || result == null) "undefined" else result
-                                        onAddLogMessage(
-                                            WebConsoleMessage(
-                                                level = LogLevel.RESULT,
-                                                message = "< $cleanResult"
-                                            )
-                                        )
-                                    }
-                                    jsEvalCode = ""
-                                }
-                            },
+                            onExecuteEval = executeEval,
                             onFilterChanged = onLogFilterChanged,
                             onSearchChanged = onLogSearchChanged,
                             onClearLogs = onClearLogs
                         )
                     } else if (isSplitVisible) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Spacer(modifier = Modifier.weight(0.55f))
-                            VerticalDivider()
-                            Box(modifier = Modifier.weight(0.45f).fillMaxHeight()) {
-                                WebConsoleView(
-                                    logs = state.filteredLogs,
-                                    activeFilter = state.logFilter,
-                                    searchQuery = state.logSearchQuery,
-                                    evalCode = jsEvalCode,
-                                    onEvalCodeChange = { jsEvalCode = it },
-                                    onExecuteEval = { code ->
-                                        if (code.isNotBlank() && webViewInstance != null) {
-                                            onAddLogMessage(
-                                                WebConsoleMessage(
-                                                    level = LogLevel.DEBUG,
-                                                    message = "> $code"
-                                                )
-                                            )
-                                            webViewInstance?.evaluateJavascript(code) { result ->
-                                                val cleanResult = if (result == "null" || result == null) "undefined" else result
-                                                onAddLogMessage(
-                                                    WebConsoleMessage(
-                                                        level = LogLevel.RESULT,
-                                                        message = "< $cleanResult"
-                                                    )
-                                                )
-                                            }
-                                            jsEvalCode = ""
-                                        }
-                                    },
-                                    onFilterChanged = onLogFilterChanged,
-                                    onSearchChanged = onLogSearchChanged,
-                                    onClearLogs = onClearLogs
-                                )
+                        if (isWideScreen) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                Spacer(modifier = Modifier.weight(0.55f))
+                                VerticalDivider()
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.45f)
+                                        .fillMaxHeight()
+                                ) {
+                                    WebConsoleView(
+                                        logs = state.filteredLogs,
+                                        totalLogsCount = state.logs.size,
+                                        activeFilter = state.logFilter,
+                                        searchQuery = state.logSearchQuery,
+                                        evalCode = jsEvalCode,
+                                        onEvalCodeChange = { jsEvalCode = it },
+                                        onExecuteEval = executeEval,
+                                        onFilterChanged = onLogFilterChanged,
+                                        onSearchChanged = onLogSearchChanged,
+                                        onClearLogs = onClearLogs
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Spacer(modifier = Modifier.weight(0.52f))
+                                HorizontalDivider()
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.48f)
+                                        .fillMaxWidth()
+                                ) {
+                                    WebConsoleView(
+                                        logs = state.filteredLogs,
+                                        totalLogsCount = state.logs.size,
+                                        activeFilter = state.logFilter,
+                                        searchQuery = state.logSearchQuery,
+                                        evalCode = jsEvalCode,
+                                        onEvalCodeChange = { jsEvalCode = it },
+                                        onExecuteEval = executeEval,
+                                        onFilterChanged = onLogFilterChanged,
+                                        onSearchChanged = onLogSearchChanged,
+                                        onClearLogs = onClearLogs
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // JavaScript Dialog Handling (Alert, Confirm, Prompt)
             when (val dialog = activeJsDialog) {
                 is JsDialogState.Alert -> {
                     AlertDialog(
@@ -416,6 +454,9 @@ private fun WebRunnerTopBar(
     viewportMode: ViewportMode,
     errorCount: Int,
     warningCount: Int,
+    canGoBack: Boolean,
+    loadDurationMs: Double?,
+    onGoBack: () -> Unit,
     onActiveTabChanged: (WebRunnerTab) -> Unit,
     onViewportModeChanged: (ViewportMode) -> Unit,
     onReload: () -> Unit,
@@ -431,38 +472,47 @@ private fun WebRunnerTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: Title and live badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
+                    if (canGoBack) {
+                        IconButton(onClick = onGoBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = strings.upToParent
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
                     Box(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF3FB950))
+                            .background(if (errorCount > 0) MaterialTheme.colorScheme.error else Color(0xFF3FB950))
                     )
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Column {
                         Text(
-                            text = payload?.title ?: "Web Runner",
+                            text = payload?.title ?: "HTML Preview",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val typeName = payload?.analysisResult?.programType?.displayName
-                            ?: payload?.fileType?.displayName
-                            ?: "Web"
+                        val typeName = payload?.analysisResult?.programType?.displayName ?: "HTML Preview"
+                        val timingSuffix = loadDurationMs?.let { String.format(Locale.US, " • %.1f ms", it) } ?: ""
                         val subText = if (pageTitle.isNotBlank() && pageTitle != payload?.title) {
-                            "$pageTitle • $typeName"
+                            "$pageTitle • $typeName$timingSuffix"
                         } else {
-                            typeName
+                            "$typeName$timingSuffix"
                         }
                         Text(
                             text = subText,
@@ -474,7 +524,6 @@ private fun WebRunnerTopBar(
                     }
                 }
 
-                // Actions: Reload, Open in Browser, Close
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onReload) {
                         Icon(Icons.Default.Refresh, contentDescription = strings.refresh)
@@ -490,7 +539,6 @@ private fun WebRunnerTopBar(
 
             HorizontalDivider()
 
-            // Mode and Viewport selector bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -499,12 +547,11 @@ private fun WebRunnerTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Tab Selection
                 FilterChip(
                     selected = activeTab == WebRunnerTab.PREVIEW,
                     onClick = { onActiveTabChanged(WebRunnerTab.PREVIEW) },
                     leadingIcon = { Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(strings.preview, fontSize = 12.sp) }
+                    label = { Text(strings.preview, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 )
 
                 FilterChip(
@@ -530,6 +577,19 @@ private fun WebRunnerTopBar(
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                     )
                                 }
+                            } else if (warningCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFD29922)
+                                ) {
+                                    Text(
+                                        text = "$warningCount",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.Black,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -542,20 +602,27 @@ private fun WebRunnerTopBar(
                     label = { Text(strings.splitView, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Viewport selection chips
-                ViewportMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = viewportMode == mode,
-                        onClick = { onViewportModeChanged(mode) },
-                        label = { Text(mode.displayName, fontSize = 11.sp, maxLines = 1, softWrap = false) }
-                    )
+                if (activeTab == WebRunnerTab.PREVIEW) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ViewportMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = viewportMode == mode,
+                            onClick = { onViewportModeChanged(mode) },
+                            label = { Text(mode.displayName, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private data class LoadedPayloadSignature(
+    val htmlLength: Int,
+    val htmlHash: Int,
+    val baseUrl: String?,
+    val reloadTrigger: Int
+)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -564,14 +631,38 @@ private fun WebPreviewContainer(
     state: WebRunnerUiState,
     reloadTrigger: Int,
     onWebViewCreated: (WebView) -> Unit,
-    onProgress: (Int, Boolean) -> Unit,
+    onProgress: (progress: Int, loading: Boolean, durationMs: Double?, canGoBack: Boolean) -> Unit,
     onJsDialog: (JsDialogState) -> Unit,
     onAddLogMessage: (WebConsoleMessage) -> Unit,
+    onClearLogs: () -> Unit,
     onPageTitleChanged: (String) -> Unit,
     onActiveTabChanged: (WebRunnerTab) -> Unit
 ) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val payload = state.payload
+    val currentPayload by rememberUpdatedState(state.payload)
+    val currentOnAddLog by rememberUpdatedState(onAddLogMessage)
+    val currentOnClearLogs by rememberUpdatedState(onClearLogs)
+    val currentOnTitle by rememberUpdatedState(onPageTitleChanged)
+    val currentOnTabSwitch by rememberUpdatedState(onActiveTabChanged)
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentOnJsDialog by rememberUpdatedState(onJsDialog)
+
+    var lastLoadedSignature by remember { mutableStateOf<LoadedPayloadSignature?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var pageStartNano by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.apply {
+                stopLoading()
+                removeJavascriptInterface("ECODE_Bridge")
+                clearHistory()
+                destroy()
+            }
+            webViewRef = null
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -608,8 +699,9 @@ private fun WebPreviewContainer(
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             databaseEnabled = true
-                            allowFileAccess = true
+                            allowFileAccess = false
                             allowContentAccess = true
+                            javaScriptCanOpenWindowsAutomatically = false
                             loadWithOverviewMode = true
                             useWideViewPort = true
                             setSupportZoom(true)
@@ -620,19 +712,26 @@ private fun WebPreviewContainer(
 
                         val bridge = WebConsoleBridge(
                             scope = coroutineScope,
-                            onMessage = { onAddLogMessage(it) },
-                            onTitleChanged = { onPageTitleChanged(it) },
-                            onTabSwitchRequested = { onActiveTabChanged(it) }
+                            onMessage = { currentOnAddLog(it) },
+                            onTitleChanged = { currentOnTitle(it) },
+                            onTabSwitchRequested = { currentOnTabSwitch(it) },
+                            onClearRequested = { currentOnClearLogs() }
                         )
-                        addJavascriptInterface(bridge, "CLXV11_Bridge")
+                        addJavascriptInterface(bridge, "ECODE_Bridge")
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                onProgress(newProgress, newProgress < 100)
+                                val loading = newProgress < 100
+                                val duration = if (!loading) {
+                                    (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                } else {
+                                    null
+                                }
+                                currentOnProgress(newProgress, loading, duration, view?.canGoBack() == true)
                             }
 
                             override fun onReceivedTitle(view: WebView?, title: String?) {
-                                title?.let { onPageTitleChanged(it) }
+                                title?.let { currentOnTitle(it) }
                             }
 
                             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
@@ -645,12 +744,17 @@ private fun WebPreviewContainer(
                                         ConsoleMessage.MessageLevel.DEBUG -> LogLevel.DEBUG
                                         else -> LogLevel.LOG
                                     }
-                                    onAddLogMessage(
+                                    val elapsed = (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                    currentOnAddLog(
                                         WebConsoleMessage(
                                             level = level,
                                             message = msg.message() ?: "",
-                                            source = msg.sourceId()?.substringAfterLast('/'),
-                                            lineNumber = msg.lineNumber()
+                                            source = msg.sourceId()?.substringAfterLast('/')?.takeIf {
+                                                it.isNotBlank() && it != "about:blank" && it != WebRunnerContentBuilder.VIRTUAL_HOST
+                                            },
+                                            lineNumber = msg.lineNumber().takeIf { it > 0 },
+                                            timestamp = System.currentTimeMillis(),
+                                            elapsedMs = elapsed
                                         )
                                     )
                                 }
@@ -659,7 +763,7 @@ private fun WebPreviewContainer(
 
                             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
                                 if (message != null && result != null) {
-                                    onJsDialog(JsDialogState.Alert(message, result))
+                                    currentOnJsDialog(JsDialogState.Alert(message, result))
                                     return true
                                 }
                                 return false
@@ -667,7 +771,7 @@ private fun WebPreviewContainer(
 
                             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
                                 if (message != null && result != null) {
-                                    onJsDialog(JsDialogState.Confirm(message, result))
+                                    currentOnJsDialog(JsDialogState.Confirm(message, result))
                                     return true
                                 }
                                 return false
@@ -675,7 +779,7 @@ private fun WebPreviewContainer(
 
                             override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult?): Boolean {
                                 if (message != null && result != null) {
-                                    onJsDialog(JsDialogState.Prompt(message, defaultValue ?: "", result))
+                                    currentOnJsDialog(JsDialogState.Prompt(message, defaultValue ?: "", result))
                                     return true
                                 }
                                 return false
@@ -683,40 +787,142 @@ private fun WebPreviewContainer(
                         }
 
                         webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): WebResourceResponse? {
+                                val url = request?.url ?: return null
+                                if (url.host.equals(WebRunnerContentBuilder.VIRTUAL_HOST, ignoreCase = true)) {
+                                    val payload = currentPayload ?: return null
+                                    return resolveVirtualAsset(
+                                        url = url,
+                                        payload = payload,
+                                        onMissing = { missingPath ->
+                                            val elapsed = (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                            currentOnAddLog(
+                                                WebConsoleMessage(
+                                                    level = LogLevel.ERROR,
+                                                    message = "404 Not Found: $missingPath",
+                                                    source = missingPath.substringAfterLast('/'),
+                                                    timestamp = System.currentTimeMillis(),
+                                                    elapsedMs = elapsed
+                                                )
+                                            )
+                                        }
+                                    )
+                                }
+                                return null
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val url = request?.url ?: return false
+                                val scheme = url.scheme?.lowercase() ?: ""
+                                if (url.host.equals(WebRunnerContentBuilder.VIRTUAL_HOST, ignoreCase = true) ||
+                                    scheme == "about" ||
+                                    scheme == "data" ||
+                                    scheme == "blob"
+                                ) {
+                                    return false
+                                }
+                                if ((scheme == "https" || scheme == "http") && request.isForMainFrame && request.hasGesture()) {
+                                    try {
+                                        val intent = Intent(Intent.ACTION_VIEW, url).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {}
+                                    return true
+                                }
+                                return false
+                            }
+
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                onProgress(10, true)
+                                pageStartNano = SystemClock.elapsedRealtimeNanos()
+                                currentOnProgress(10, true, null, view?.canGoBack() == true)
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                onProgress(100, false)
+                                val duration = (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                currentOnProgress(100, false, duration, view?.canGoBack() == true)
                             }
 
-                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                                onAddLogMessage(
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                val elapsed = (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                val desc = error?.description?.toString() ?: "Unknown network error"
+                                val code = error?.errorCode ?: -1
+                                val reqUrl = request?.url?.toString() ?: ""
+                                currentOnAddLog(
                                     WebConsoleMessage(
                                         level = LogLevel.ERROR,
-                                        message = "Resource load error: ${error?.description ?: "Unknown error"} on ${request?.url}"
+                                        message = "Resource error ($code): $desc - $reqUrl",
+                                        source = reqUrl.substringAfterLast('/').takeIf { it.isNotBlank() },
+                                        timestamp = System.currentTimeMillis(),
+                                        elapsedMs = elapsed
                                     )
                                 )
                             }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?
+                            ) {
+                                val status = errorResponse?.statusCode ?: return
+                                if (status >= 400) {
+                                    val elapsed = (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                    val reqUrl = request?.url?.toString() ?: ""
+                                    currentOnAddLog(
+                                        WebConsoleMessage(
+                                            level = LogLevel.ERROR,
+                                            message = "HTTP $status ${errorResponse.reasonPhrase ?: ""} - $reqUrl".trim(),
+                                            source = reqUrl.substringAfterLast('/').takeIf { it.isNotBlank() },
+                                            timestamp = System.currentTimeMillis(),
+                                            elapsedMs = elapsed
+                                        )
+                                    )
+                                }
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                val elapsed = (SystemClock.elapsedRealtimeNanos() - pageStartNano) / 1_000_000.0
+                                currentOnAddLog(
+                                    WebConsoleMessage(
+                                        level = LogLevel.ERROR,
+                                        message = "WebView renderer process terminated (${if (detail?.didCrash() == true) "crash" else "system kill"}). Tap Reload to recover.",
+                                        timestamp = System.currentTimeMillis(),
+                                        elapsedMs = elapsed
+                                    )
+                                )
+                                return true
+                            }
                         }
 
+                        webViewRef = this
                         onWebViewCreated(this)
-
-                        if (payload != null) {
-                            loadDataWithBaseURL(
-                                payload.baseUrl,
-                                payload.htmlToLoad,
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
-                        }
                     }
                 },
                 update = { webView ->
-                    if (reloadTrigger > 0 || webView.url == null) {
-                        if (payload != null) {
+                    val payload = state.payload
+                    if (payload != null) {
+                        val sig = LoadedPayloadSignature(
+                            htmlLength = payload.htmlToLoad.length,
+                            htmlHash = payload.htmlToLoad.hashCode(),
+                            baseUrl = payload.baseUrl,
+                            reloadTrigger = reloadTrigger
+                        )
+                        if (sig != lastLoadedSignature) {
+                            lastLoadedSignature = sig
+                            pageStartNano = SystemClock.elapsedRealtimeNanos()
                             webView.loadDataWithBaseURL(
                                 payload.baseUrl,
                                 payload.htmlToLoad,
@@ -733,9 +939,167 @@ private fun WebPreviewContainer(
     }
 }
 
+private fun resolveVirtualAsset(
+    url: Uri,
+    payload: WebRunnerPayload,
+    onMissing: (String) -> Unit
+): WebResourceResponse {
+    val rawPath = (url.path ?: "").trimStart('/')
+    if (rawPath.isEmpty()) {
+        val bytes = payload.htmlToLoad.toByteArray(Charsets.UTF_8)
+        return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(bytes))
+    }
+
+    val normalizedRel = normalizeRelativeAssetPath(rawPath)
+    val fileNameOnly = normalizedRel.substringAfterLast('/').lowercase(Locale.ROOT)
+    val lowerRel = normalizedRel.lowercase(Locale.ROOT)
+
+    val inMemoryContent = payload.openAssetFiles[lowerRel] ?: payload.openAssetFiles[fileNameOnly]
+    if (inMemoryContent != null) {
+        val finalContent = if (fileNameOnly.endsWith(".html") || fileNameOnly.endsWith(".htm")) {
+            WebRunnerContentBuilder.injectBridgeIntoHtml(inMemoryContent)
+        } else {
+            inMemoryContent
+        }
+        val mime = guessMimeType(normalizedRel)
+        return WebResourceResponse(mime, "UTF-8", ByteArrayInputStream(finalContent.toByteArray(Charsets.UTF_8)))
+    }
+
+    val rootDir = payload.workspaceRootPath?.let { File(it) } ?: payload.baseDirPath?.let { File(it) }
+    if (rootDir != null && rootDir.exists()) {
+        try {
+            val rootCanon = rootDir.canonicalPath
+            val candidate = File(rootDir, normalizedRel)
+            val candidateCanon = candidate.canonicalPath
+            val isInsideRoot = candidateCanon == rootCanon || candidateCanon.startsWith("$rootCanon${File.separator}")
+            if (isInsideRoot && candidate.exists() && candidate.isFile) {
+                val mime = guessMimeType(candidate.name)
+                if (mime == "text/html") {
+                    val html = WebRunnerContentBuilder.injectBridgeIntoHtml(candidate.readText(Charsets.UTF_8))
+                    return WebResourceResponse(mime, "UTF-8", ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
+                }
+                return WebResourceResponse(mime, null, FileInputStream(candidate))
+            }
+        } catch (_: Exception) {}
+    }
+
+    onMissing(normalizedRel)
+    return WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        404,
+        "Not Found",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0))
+    )
+}
+
+private fun normalizeRelativeAssetPath(rawPath: String): String {
+    val segments = mutableListOf<String>()
+    for (part in rawPath.split('/')) {
+        when (part) {
+            "", "." -> {}
+            ".." -> if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+            else -> segments.add(part)
+        }
+    }
+    return segments.joinToString("/")
+}
+
+private fun guessMimeType(fileName: String): String {
+    return when (fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+        "html", "htm" -> "text/html"
+        "css" -> "text/css"
+        "js", "mjs", "cjs" -> "application/javascript"
+        "json" -> "application/json"
+        "svg" -> "image/svg+xml"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "ico" -> "image/x-icon"
+        "woff" -> "font/woff"
+        "woff2" -> "font/woff2"
+        "ttf" -> "font/ttf"
+        "otf" -> "font/otf"
+        "xml" -> "application/xml"
+        "txt" -> "text/plain"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        else -> "application/octet-stream"
+    }
+}
+
+private fun buildReplEvalScript(code: String): String {
+    val escaped = JSONObject.quote(code)
+    return """
+        (function() {
+            var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+            try {
+                var res = (0, eval)($escaped);
+                var dt = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) - t0;
+                var formatted = (typeof window.__ecode_serialize__ === 'function')
+                    ? window.__ecode_serialize__(res)
+                    : (res === undefined ? 'undefined' : String(res));
+                return JSON.stringify({ ok: true, val: formatted, ms: dt, epoch: Date.now() });
+            } catch (e) {
+                var dtErr = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) - t0;
+                var msg = (e && e.name) ? (e.name + ': ' + e.message) : String(e);
+                return JSON.stringify({
+                    ok: false,
+                    val: msg,
+                    stack: (e && e.stack) ? String(e.stack) : '',
+                    ms: dtErr,
+                    epoch: Date.now()
+                });
+            }
+        })();
+    """.trimIndent()
+}
+
+private fun parseReplEvalResult(rawJson: String?): WebConsoleMessage {
+    val fallbackNow = System.currentTimeMillis()
+    if (rawJson.isNullOrBlank() || rawJson == "null") {
+        return WebConsoleMessage(
+            level = LogLevel.RESULT,
+            message = "< undefined",
+            timestamp = fallbackNow
+        )
+    }
+    return try {
+        val unquoted = if (rawJson.startsWith("\"") && rawJson.endsWith("\"")) {
+            JSONObject("{\"s\":$rawJson}").getString("s")
+        } else {
+            rawJson
+        }
+        val obj = JSONObject(unquoted)
+        val ok = obj.optBoolean("ok", true)
+        val value = obj.optString("val", "undefined")
+        val stack = obj.optString("stack", "").takeIf { it.isNotBlank() }
+        val ms = if (obj.has("ms")) obj.optDouble("ms", -1.0).takeIf { it >= 0.0 } else null
+        val epoch = obj.optLong("epoch", fallbackNow)
+        WebConsoleMessage(
+            level = if (ok) LogLevel.RESULT else LogLevel.ERROR,
+            message = if (ok) "< $value" else value,
+            stack = stack,
+            timestamp = epoch,
+            elapsedMs = ms
+        )
+    } catch (_: Exception) {
+        WebConsoleMessage(
+            level = LogLevel.RESULT,
+            message = "< $rawJson",
+            timestamp = fallbackNow
+        )
+    }
+}
+
 @Composable
 private fun WebConsoleView(
     logs: List<WebConsoleMessage>,
+    totalLogsCount: Int,
     activeFilter: LogLevel?,
     searchQuery: String,
     evalCode: String,
@@ -746,10 +1110,10 @@ private fun WebConsoleView(
     onClearLogs: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val listState = rememberLazyListState()
-    val dateFormat = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
 
-    // Auto-scroll to latest log on new additions
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) {
             listState.animateScrollToItem(logs.size - 1)
@@ -761,13 +1125,11 @@ private fun WebConsoleView(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        // Filter & search header
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 1.dp
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                // Search bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -802,7 +1164,6 @@ private fun WebConsoleView(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Severity Filter Chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -813,7 +1174,7 @@ private fun WebConsoleView(
                     FilterChip(
                         selected = activeFilter == null,
                         onClick = { onFilterChanged(null) },
-                        label = { Text("${strings.allLabel} (${logs.size})", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        label = { Text("${strings.allLabel} ($totalLogsCount)", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                     FilterChip(
                         selected = activeFilter == LogLevel.LOG,
@@ -843,7 +1204,6 @@ private fun WebConsoleView(
             }
         }
 
-        // Logs Output List
         if (logs.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -884,7 +1244,30 @@ private fun WebConsoleView(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     items(logs, key = { it.id }) { msg ->
-                        ConsoleLogRow(msg = msg, dateFormat = dateFormat)
+                        ConsoleLogRow(
+                            msg = msg,
+                            dateFormat = dateFormat,
+                            onCopy = {
+                                val textToCopy = buildString {
+                                    append(msg.message)
+                                    if (msg.source != null || msg.lineNumber != null) {
+                                        append(" (")
+                                        if (msg.source != null) append(msg.source)
+                                        if (msg.lineNumber != null) {
+                                            append(":${msg.lineNumber}")
+                                            if (msg.columnNumber != null) append(":${msg.columnNumber}")
+                                        }
+                                        append(")")
+                                    }
+                                    if (msg.stack != null) {
+                                        append('\n')
+                                        append(msg.stack)
+                                    }
+                                }
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Console Log", textToCopy))
+                            }
+                        )
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
                             thickness = 0.5.dp
@@ -894,7 +1277,6 @@ private fun WebConsoleView(
             }
         }
 
-        // Interactive JavaScript REPL Input Bar
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 3.dp
@@ -952,7 +1334,8 @@ private fun WebConsoleView(
 @Composable
 private fun ConsoleLogRow(
     msg: WebConsoleMessage,
-    dateFormat: SimpleDateFormat
+    dateFormat: SimpleDateFormat,
+    onCopy: () -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -994,7 +1377,7 @@ private fun ConsoleLogRow(
             .fillMaxWidth()
             .background(bgColor)
             .clickable { isExpanded = !isExpanded }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Top
     ) {
         Icon(
@@ -1014,34 +1397,52 @@ private fun ConsoleLogRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Source and line badge
                 if (msg.source != null || msg.lineNumber != null) {
                     val location = buildString {
                         if (msg.source != null) append(msg.source)
-                        if (msg.lineNumber != null) append(":${msg.lineNumber}")
+                        if (msg.lineNumber != null) {
+                            if (msg.source != null) append(':') else append("line ")
+                            append(msg.lineNumber)
+                            if (msg.columnNumber != null) append(":${msg.columnNumber}")
+                        }
                     }
                     Text(
                         text = location,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 } else {
                     Spacer(modifier = Modifier.width(1.dp))
                 }
 
-                // Timestamp
-                Text(
-                    text = dateFormat.format(Date(msg.timestamp)),
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (msg.elapsedMs != null) {
+                        Text(
+                            text = String.format(Locale.US, "+%.2fms", msg.elapsedMs),
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
+                        )
+                    }
+                    Text(
+                        text = dateFormat.format(Date(msg.timestamp)),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Main Message Content
             Text(
                 text = msg.message,
                 fontFamily = FontFamily.Monospace,
@@ -1052,7 +1453,6 @@ private fun ConsoleLogRow(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // Stack trace if expanded
             if (isExpanded && msg.stack != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1064,17 +1464,29 @@ private fun ConsoleLogRow(
                 )
             }
         }
+
+        if (isExpanded || msg.level == LogLevel.ERROR) {
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "Copy log",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
     }
 }
 
-/**
- * Helper to export the generated HTML to a temporary cache file and launch the external web browser.
- */
 private fun openInExternalBrowser(context: Context, payload: WebRunnerPayload) {
     try {
+        val standaloneHtml = WebRunnerContentBuilder.buildStandaloneExportHtml(payload)
         val tempDir = File(context.cacheDir, "web_preview").apply { mkdirs() }
         val tempFile = File(tempDir, "preview.html")
-        FileOutputStream(tempFile).use { it.write(payload.htmlToLoad.toByteArray(Charsets.UTF_8)) }
+        FileOutputStream(tempFile).use { it.write(standaloneHtml.toByteArray(Charsets.UTF_8)) }
 
         val uri = androidx.core.content.FileProvider.getUriForFile(
             context,
@@ -1088,10 +1500,9 @@ private fun openInExternalBrowser(context: Context, payload: WebRunnerPayload) {
         }
         context.startActivity(Intent.createChooser(intent, "Open in Browser"))
     } catch (_: Exception) {
-        // Fallback: try sharing HTML text directly if FileProvider is unavailable
         try {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                putExtra(Intent.EXTRA_TEXT, payload.htmlToLoad)
+                putExtra(Intent.EXTRA_TEXT, WebRunnerContentBuilder.buildStandaloneExportHtml(payload))
                 type = "text/html"
             }
             context.startActivity(Intent.createChooser(shareIntent, "Share Web Preview"))

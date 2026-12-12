@@ -3,7 +3,7 @@ package com.example.editor.runner
 import java.util.UUID
 
 /**
- * Log severity levels supported by the Web Console.
+ * Log severity levels supported by the HTML Preview Console.
  */
 enum class LogLevel {
     LOG,
@@ -15,24 +15,16 @@ enum class LogLevel {
 }
 
 /**
- * Supported file types for web preview and multi-language execution.
+ * Supported file types for the preview runner (HTML only).
  */
 enum class WebFileType(val displayName: String) {
     HTML("HTML Preview"),
-    CSS("CSS Showcase"),
-    JAVASCRIPT("JavaScript / TypeScript"),
-    PYTHON("Python Runner"),
-    KOTLIN("Kotlin Runner"),
-    MARKDOWN("Markdown Preview"),
-    JSON("JSON Inspector"),
-    SVG("SVG Vector"),
-    SQL("SQL Query Runner"),
-    CODE("Code & Terminal Runner"),
-    UNKNOWN("Document Preview")
+    UNKNOWN("Unsupported")
 }
 
 /**
- * Represents a single log or error message intercepted from the WebView JavaScript engine.
+ * Represents a single log, warning, network error, or exception captured from the WebView.
+ * Includes millisecond-accurate wall-clock timestamp and monotonic elapsed time from page load.
  */
 data class WebConsoleMessage(
     val id: String = UUID.randomUUID().toString(),
@@ -42,11 +34,12 @@ data class WebConsoleMessage(
     val lineNumber: Int? = null,
     val columnNumber: Int? = null,
     val stack: String? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val elapsedMs: Double? = null
 )
 
 /**
- * Encapsulates the assembled HTML payload and file metadata to be loaded into the WebView.
+ * Encapsulates the assembled HTML payload and local workspace resolution metadata.
  */
 data class WebRunnerPayload(
     val title: String,
@@ -54,16 +47,19 @@ data class WebRunnerPayload(
     val htmlToLoad: String,
     val baseUrl: String?,
     val originalFilePath: String? = null,
+    val baseDirPath: String? = null,
+    val workspaceRootPath: String? = null,
+    val openAssetFiles: Map<String, String> = emptyMap(),
     val analysisResult: ProgramAnalysisResult = ProgramAnalysisResult(
         programType = ProgramType.HTML_DOCUMENT,
         rendererType = PreviewRendererType.WEB_RENDERER,
-        explanationEn = "",
-        explanationAr = ""
+        explanationEn = "Live HTML document rendered in WebView.",
+        explanationAr = "معاينة مستند HTML التفاعلي في محرك الويب."
     )
 )
 
 /**
- * Tabs available in the Web Runner dialog.
+ * Tabs available in the HTML Preview dialog.
  */
 enum class WebRunnerTab {
     PREVIEW,
@@ -81,7 +77,7 @@ enum class ViewportMode(val displayName: String, val widthDp: Int?) {
 }
 
 /**
- * State of the Web Runner screen/dialog.
+ * State of the HTML Preview screen/dialog.
  */
 data class WebRunnerUiState(
     val isVisible: Boolean = false,
@@ -109,8 +105,8 @@ data class WebRunnerUiState(
                 val q = logSearchQuery.trim().lowercase()
                 result = result.filter { msg ->
                     msg.message.lowercase().contains(q) ||
-                            (msg.source?.lowercase()?.contains(q) == true) ||
-                            (msg.stack?.lowercase()?.contains(q) == true)
+                        (msg.source?.lowercase()?.contains(q) == true) ||
+                        (msg.stack?.lowercase()?.contains(q) == true)
                 }
             }
             return result

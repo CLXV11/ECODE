@@ -30,7 +30,7 @@ class FileManager(private val context: Context) {
         try {
             // Python sample
             File(root, "main.py").writeText(
-                """# CLXV11 Code Editor
+                """# ECODE
 # Python Demo
 
 def greet(name: str) -> str:
@@ -46,7 +46,7 @@ if __name__ == "__main__":
             // JavaScript sample
             File(root, "app.js").writeText(
                 """// JavaScript Demo
-const appName = "CLXV11 Code Editor";
+const appName = "ECODE";
 
 function calculateStats(items) {
     console.log(`Processing ${'$'}{items.length} items...`);
@@ -66,12 +66,12 @@ console.log("Total score:", total);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CLXV11 Code Editor</title>
+    <title>ECODE</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
     <header>
-        <h1>Welcome to CLXV11</h1>
+        <h1>Welcome to ECODE</h1>
         <p>A fast, native mobile code editor.</p>
     </header>
 </body>
@@ -100,7 +100,7 @@ h1 {
             // JSON sample
             File(root, "config.json").writeText(
                 """{
-  "name": "CLXV11 Code Editor",
+  "name": "ECODE",
   "version": "1.0.0",
   "theme": "dark",
   "editor": {

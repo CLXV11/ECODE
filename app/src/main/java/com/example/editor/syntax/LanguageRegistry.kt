@@ -836,7 +836,7 @@ object LanguageRegistry {
         name = "Git Configuration",
         extensions = listOf("git", "gitignore", "gitattributes", "gitmodules"),
         icon = LanguageIcons.GIT,
-        mimeTypes = listOf("text/plain"),
+        mimeTypes = emptyList(),
         lineCommentPrefixes = listOf("#")
     )
 
@@ -1128,14 +1128,36 @@ object LanguageRegistry {
     }
 
     /**
+     * Returns true if the given filename lacks a specific programming language extension
+     * (e.g. extensionless or .txt/.text/.log) so real-time typing detection can classify it.
+     */
+    fun shouldAutoDetectFromContent(fileName: String): Boolean {
+        val trimmed = fileName.trim().lowercase(Locale.ROOT)
+        if (trimmed in setOf(
+                "dockerfile", "dockerfile.dev", "dockerfile.prod",
+                "makefile", "gnumakefile", ".bashrc", ".zshrc", ".profile",
+                ".bash_profile", ".env", ".env.local", ".env.example", ".env.production",
+                ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore",
+                "gemfile", "rakefile", "cmakelists.txt", "build.zig",
+                "project.clj", "deps.edn", "ballerina.toml"
+            )
+        ) {
+            return false
+        }
+        val dotIndex = trimmed.lastIndexOf('.')
+        if (dotIndex == -1 || dotIndex == trimmed.length - 1) return true
+        val ext = trimmed.substring(dotIndex + 1)
+        return ext in setOf("txt", "text", "log", "tmp", "untitled") || !extensionMap.containsKey(ext)
+    }
+
+    /**
      * Fast multi-stage language and icon detector.
      * Order of evaluation:
-     * 1. File Extension
+     * 1. File Extension (non-generic)
      * 2. Known Exact File Names (Dockerfile, Makefile, .gitignore, etc.)
-     * 3. MIME Type (if provided)
-     * 4. Shebang in file header
-     * 5. Content Keyword Heuristics
-     * 6. Plain Text fallback
+     * 3. MIME Type (if provided and specific)
+     * 4. Shebang + Content Heuristics
+     * 5. Plain Text fallback
      */
     fun detectLanguage(
         fileName: String,
@@ -1144,11 +1166,13 @@ object LanguageRegistry {
     ): LanguageDefinition {
         val trimmedName = fileName.trim()
 
-        // 1. File Extension detection (highest priority & instant)
+        // 1. File Extension detection (highest priority unless generic text)
         val dotIndex = trimmedName.lastIndexOf('.')
         if (dotIndex != -1 && dotIndex < trimmedName.length - 1) {
             val ext = trimmedName.substring(dotIndex + 1).lowercase(Locale.ROOT)
-            extensionMap[ext]?.let { return it }
+            if (ext !in setOf("txt", "text", "log")) {
+                extensionMap[ext]?.let { return it }
+            }
         }
 
         // 2. Exact filename matching
@@ -1170,76 +1194,173 @@ object LanguageRegistry {
         // 3. MIME Type detection
         if (!mimeType.isNullOrBlank()) {
             val cleanMime = mimeType.trim().lowercase(Locale.ROOT)
-            mimeMap[cleanMime]?.let { return it }
+            if (cleanMime != "text/plain") {
+                mimeMap[cleanMime]?.let { return it }
+            }
         }
 
-        // 4. Shebang & 5. Content heuristics
+        // 4 & 5. Shebang & Content heuristics
         if (contentSample.isNotBlank()) {
-            val sample = if (contentSample.length > 2048) contentSample.substring(0, 2048) else contentSample
-            val firstLine = sample.lineSequence().firstOrNull()?.trim() ?: ""
-
-            // 4. Shebang check
-            if (firstLine.startsWith("#!")) {
-                for (lang in ALL_LANGUAGES) {
-                    for (sh in lang.shebangs) {
-                        if (firstLine.contains(sh, ignoreCase = true)) {
-                            return lang
-                        }
-                    }
-                }
-            }
-
-            // 5. Content heuristics
-            if (sample.contains("fun main(") || sample.contains("fun main ") || sample.contains("package com.")) {
-                return KOTLIN
-            }
-            if (sample.contains("package main") || sample.contains("import (\n\t\"fmt\"")) {
-                return GO
-            }
-            if (sample.contains("public static void main(String[]") || sample.contains("import java.")) {
-                return JAVA
-            }
-            if (sample.contains("using System;") || sample.contains("namespace ")) {
-                return CSHARP
-            }
-            if (sample.contains("fn main()") || sample.contains("use std::")) {
-                return RUST
-            }
-            if (sample.contains("<?php")) {
-                return PHP
-            }
-            if (sample.startsWith("<!DOCTYPE html", ignoreCase = true) || sample.contains("<html", ignoreCase = true)) {
-                return HTML
-            }
-            if (sample.startsWith("<?xml", ignoreCase = true)) {
-                return XML
-            }
-            if ((sample.startsWith("{") && sample.endsWith("}")) || (sample.startsWith("[") && sample.endsWith("]"))) {
-                if (sample.contains("\":") || sample.contains("\": ")) {
-                    return JSON
-                }
-            }
-            if (sample.contains("def ") && sample.contains(":\n")) {
-                return PYTHON
-            }
-            if (sample.contains("SELECT ") && sample.contains(" FROM ", ignoreCase = true)) {
-                return SQL
-            }
-            if (sample.startsWith("---") && sample.contains(": ")) {
-                return YAML
-            }
-            if (sample.contains("pragma solidity")) {
-                return SOLIDITY
-            }
-            if (sample.contains("(ns ") || sample.contains("(defn ")) {
-                return CLOJURE
-            }
-            if (sample.contains("pub fn main(") || sample.contains("@import(\"std\")")) {
-                return ZIG
-            }
+            detectLanguageFromContent(contentSample)?.let { return it }
         }
 
         // 6. Plain Text fallback
         return PLAIN_TEXT
+    }
+
+    private val HTML_STRONG_REGEX = Regex(
+        """(?is)(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|<meta\s|<link\s|<title[\s>]|<script[\s>]|<style[\s>])"""
+    )
+    private val HTML_TAG_PAIR_REGEX = Regex(
+        """(?is)</?(div|span|section|header|footer|main|nav|article|aside|p|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|form|input|button|textarea|select|option|label|a|img|canvas|svg|iframe|br|hr)(\s[^>]*)?/?>"""
+    )
+    private val JSON_KEY_REGEX = Regex(""""[^"\\]*(?:\\.[^"\\]*)*"\s*:""")
+    private val PY_DEF_CLASS_REGEX = Regex("""(?m)^\s*(async\s+)?def\s+\w+\s*\([^)]*\)\s*(->[^:]+)?\s*:|^\s*class\s+\w+(\s*\([^)]*\))?\s*:""")
+    private val PY_MAIN_REGEX = Regex("""if\s+__name__\s*==\s*['"]__main__['"]\s*:""")
+    private val KT_FUN_REGEX = Regex("""(?m)^\s*(?:(?:public|private|internal|protected|override|suspend|inline)\s+)*fun\s+\w+\s*\(""")
+    private val KT_DECL_REGEX = Regex("""(?m)\b(data\s+class|sealed\s+class|sealed\s+interface|companion\s+object)\b|\b(val|var)\s+\w+\s*:\s*[A-Z]\w*""")
+    private val JAVA_MAIN_REGEX = Regex("""public\s+static\s+void\s+main\s*\(\s*String""")
+    private val TS_TYPE_REGEX = Regex("""\binterface\s+[A-Z]\w*\s*[{<]|\btype\s+[A-Z]\w*\s*=|\b\w+\s*:\s*(string|number|boolean|void|never|any|unknown)\b""")
+    private val JS_DECL_REGEX = Regex("""\b(const|let|var)\s+\w+\s*(?::\s*[\w<>\[\]\s|&?]+)?=|=>\s*[{(]|console\.(log|warn|error|info)\s*\(|document\.(getElementById|querySelector|createElement|addEventListener)""")
+    private val CSS_RULE_REGEX = Regex("""(?s)[a-zA-Z0-9_.*#:\[\]\s,>+~-]+\{[^}]*\b(color|background|background-color|display|margin|padding|font-size|font-family|width|height|border|flex|grid|position|justify-content|align-items)\s*:[^}]*\}""")
+    private val SQL_STMT_REGEX = Regex("""(?is)\b(SELECT\s+.+?\s+FROM\s+\w+|INSERT\s+INTO\s+\w+|CREATE\s+TABLE\s+\w+|UPDATE\s+\w+\s+SET\s+|DELETE\s+FROM\s+\w+|ALTER\s+TABLE\s+\w+|DROP\s+TABLE\s+\w+)\b""")
+    private val CSHARP_REGEX = Regex("""using\s+System\s*;|Console\.WriteLine\s*\(|\bnamespace\s+[A-Z]\w*(\.\w+)*\s*[;{]""")
+    private val GO_FUNC_REGEX = Regex("""(?m)^\s*package\s+main\b|func\s+main\s*\(\s*\)|fmt\.(Print|Println|Printf|Sprintf)\s*\(""")
+    private val RUST_REGEX = Regex("""fn\s+main\s*\(\s*\)|println!\s*\(|\blet\s+mut\s+\w+|\buse\s+std::|\bpub\s+fn\s+""")
+    private val CPP_REGEX = Regex("""#include\s*<(iostream|vector|string|map|set|algorithm|memory)>|\bstd::(cout|cin|string|vector)\b|using\s+namespace\s+std\s*;""")
+    private val C_REGEX = Regex("""#include\s*<(stdio|stdlib|string|math|stdint)\.h>|\b(printf|scanf)\s*\(""")
+    private val MD_HEADING_REGEX = Regex("""(?m)^#{1,6}\s+\S+""")
+    private val MD_EXTRA_REGEX = Regex("""(?m)(```|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|^>\s+\S+|^[-*]\s+\[[ xX]\])""")
+    private val YAML_KV_REGEX = Regex("""(?m)^[a-zA-Z_][\w-]*\s*:\s*\S+""")
+
+    /**
+     * Real-time content-based language detector for untyped / plain-text buffers.
+     * Returns null when content does not clearly match a known language (staying Plain Text).
+     */
+    fun detectLanguageFromContent(contentSample: String): LanguageDefinition? {
+        if (contentSample.isBlank()) return null
+        val sample = if (contentSample.length > 4096) contentSample.substring(0, 4096) else contentSample
+        val trimmed = sample.trimStart()
+        val firstLine = trimmed.lineSequence().firstOrNull()?.trim() ?: ""
+
+        // 1. Shebang check
+        if (firstLine.startsWith("#!")) {
+            for (lang in ALL_LANGUAGES) {
+                for (sh in lang.shebangs) {
+                    if (firstLine.contains(sh, ignoreCase = true)) {
+                        return lang
+                    }
+                }
+            }
+        }
+
+        // 2. Immediate unambiguous headers
+        if (trimmed.startsWith("<?php", ignoreCase = true)) return PHP
+        if (trimmed.startsWith("<?xml", ignoreCase = true)) return XML
+
+        // React JSX/TSX check before HTML
+        val hasReactSignal = sample.contains("from 'react'") ||
+            sample.contains("from \"react\"") ||
+            sample.contains("className=") ||
+            sample.contains("useState(")
+        if (hasReactSignal && JS_DECL_REGEX.containsMatchIn(sample)) {
+            return if (TS_TYPE_REGEX.containsMatchIn(sample)) TSX else JSX
+        }
+
+        // HTML detection (handles full documents and fragments cleanly)
+        if (HTML_STRONG_REGEX.containsMatchIn(sample)) {
+            return HTML
+        }
+        val htmlTagCount = HTML_TAG_PAIR_REGEX.findAll(sample).take(3).count()
+        if (htmlTagCount >= 2 || (htmlTagCount == 1 && (sample.contains("</") || sample.contains("class=") || sample.contains("href=") || sample.contains("src=")))) {
+            return HTML
+        }
+
+        // SVG / XML tags
+        if (sample.contains("<svg", ignoreCase = true) && (sample.contains("</svg>", ignoreCase = true) || sample.contains("viewBox", ignoreCase = true))) {
+            return XML
+        }
+
+        // JSON
+        if ((trimmed.startsWith("{") || trimmed.startsWith("[")) && JSON_KEY_REGEX.containsMatchIn(sample)) {
+            return JSON
+        }
+
+        // SQL
+        if (SQL_STMT_REGEX.containsMatchIn(sample)) {
+            return SQL
+        }
+
+        // Solidity / Clojure / Zig
+        if (sample.contains("pragma solidity")) return SOLIDITY
+        if (sample.contains("(ns ") || sample.contains("(defn ")) return CLOJURE
+        if (sample.contains("pub fn main(") || sample.contains("@import(\"std\")")) return ZIG
+
+        // C / C++
+        if (CPP_REGEX.containsMatchIn(sample)) return CPP
+        if (C_REGEX.containsMatchIn(sample)) return C
+
+        // Rust & Go & C# & Dart & Swift
+        if (RUST_REGEX.containsMatchIn(sample)) return RUST
+        if (GO_FUNC_REGEX.containsMatchIn(sample)) return GO
+        if (CSHARP_REGEX.containsMatchIn(sample)) return CSHARP
+        if (sample.contains("import 'package:flutter/") || sample.contains("Widget build(BuildContext")) return DART
+        if (sample.contains("import SwiftUI") || sample.contains("import UIKit") || sample.contains("guard let ")) return SWIFT
+
+        // Java vs Kotlin
+        if (JAVA_MAIN_REGEX.containsMatchIn(sample) || sample.contains("import java.") || sample.contains("System.out.println(")) {
+            return JAVA
+        }
+        if (KT_FUN_REGEX.containsMatchIn(sample) || KT_DECL_REGEX.containsMatchIn(sample) || sample.contains("println(") || sample.contains("import kotlin.") || sample.contains("import androidx.")) {
+            return KOTLIN
+        }
+
+        // Python
+        if (PY_DEF_CLASS_REGEX.containsMatchIn(sample) || PY_MAIN_REGEX.containsMatchIn(sample) ||
+            sample.contains("elif ") ||
+            (sample.contains("print(") && !sample.contains(";")) ||
+            Regex("""(?m)^\s*(from\s+\w+\s+import\s+|import\s+(os|sys|math|json|re|time|datetime|random|numpy|pandas|flask|fastapi|requests)\b)""").containsMatchIn(sample)
+        ) {
+            return PYTHON
+        }
+
+        // TypeScript / JavaScript
+        if (JS_DECL_REGEX.containsMatchIn(sample)) {
+            return if (TS_TYPE_REGEX.containsMatchIn(sample)) TYPESCRIPT else JAVASCRIPT
+        }
+        if (TS_TYPE_REGEX.containsMatchIn(sample) && (sample.contains("export ") || sample.contains("function ") || sample.contains("const ") || sample.contains("let "))) {
+            return TYPESCRIPT
+        }
+
+        // CSS / SCSS
+        if (sample.contains("@media") || sample.contains("@keyframes") || sample.contains(":root") || CSS_RULE_REGEX.containsMatchIn(sample)) {
+            return if (sample.contains("@mixin") || sample.contains("@include") || Regex("""\$[a-zA-Z_][\w-]*\s*:""").containsMatchIn(sample)) {
+                SCSS
+            } else {
+                CSS
+            }
+        }
+
+        // Shell
+        if (sample.contains("export ") && sample.contains("echo ") || (sample.contains("if [ ") && sample.contains("fi"))) {
+            return SHELL
+        }
+
+        // Markdown (require heading + extra markdown syntax or multiple headings, and avoid Python comments)
+        val headingCount = MD_HEADING_REGEX.findAll(sample).take(3).count()
+        if ((headingCount >= 2 || (headingCount == 1 && MD_EXTRA_REGEX.containsMatchIn(sample))) &&
+            !sample.contains("print(") && !sample.contains("#include")
+        ) {
+            return MARKDOWN
+        }
+
+        // YAML
+        if ((trimmed.startsWith("---") && YAML_KV_REGEX.containsMatchIn(sample)) ||
+            (!sample.contains("{") && !sample.contains(";") && YAML_KV_REGEX.findAll(sample).take(4).count() >= 3)
+        ) {
+            return YAML
+        }
+
+        return null
     }
 }

@@ -163,14 +163,32 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                                 val file = File(p.filePath)
                                 if (file.exists()) {
                                     val (editorFile, content) = fileManager.readFile(file).getOrThrow()
-                                    val lang = LanguageRegistry.findById(p.languageId)
-                                    tabManager.openTab(editorFile, content, lang)
+                                    val lang = if (p.isLanguageManuallySelected) {
+                                        LanguageRegistry.findById(p.languageId)
+                                    } else {
+                                        null
+                                    }
+                                    tabManager.openTab(
+                                        file = editorFile,
+                                        content = content,
+                                        customLanguage = lang,
+                                        isLanguageManuallySelected = p.isLanguageManuallySelected
+                                    )
                                 }
                             } else if (!p.isInternal && p.uriString != null) {
                                 val uri = Uri.parse(p.uriString)
                                 val (editorFile, content) = fileManager.readSafUri(uri).getOrThrow()
-                                val lang = LanguageRegistry.findById(p.languageId)
-                                tabManager.openTab(editorFile, content, lang)
+                                val lang = if (p.isLanguageManuallySelected) {
+                                    LanguageRegistry.findById(p.languageId)
+                                } else {
+                                    null
+                                }
+                                tabManager.openTab(
+                                    file = editorFile,
+                                    content = content,
+                                    customLanguage = lang,
+                                    isLanguageManuallySelected = p.isLanguageManuallySelected
+                                )
                             }
                         } catch (_: Throwable) {
                             // Skip broken persisted tab
@@ -240,10 +258,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         tabManager.activeTab?.let { tab ->
-            tab.content = newValue.text
             tab.cursorPosition = newValue.selection.start
             if (isModified) {
-                tab.isModified = true
+                tabManager.updateActiveTabContent(newValue.text, isModified = true)
+                autoDetectActiveTabLanguageIfNeeded(newValue.text)
                 _uiState.update {
                     it.copy(
                         openTabs = tabManager.openTabs.toList(),
@@ -251,7 +269,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
-            updateAutocompleteSuggestions(newValue.text, newValue.selection.start, tab.language)
+            val activeLang = tabManager.activeTab?.language ?: tab.language
+            updateAutocompleteSuggestions(newValue.text, newValue.selection.start, activeLang)
         }
 
         if (isModified) {
@@ -267,6 +286,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun autoDetectActiveTabLanguageIfNeeded(content: String) {
+        val tab = tabManager.activeTab ?: return
+        if (tab.isLanguageManuallySelected) return
+        if (!LanguageRegistry.shouldAutoDetectFromContent(tab.file.name)) return
+
+        val detected = LanguageRegistry.detectLanguageFromContent(content) ?: LanguageRegistry.PLAIN_TEXT
+        if (detected.id != tab.language.id) {
+            tabManager.updateActiveTabLanguage(detected, isManual = false)
+        }
+    }
+
     fun undo() {
         val undone = editorState.undo() ?: return
         _uiState.update {
@@ -276,9 +306,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 canRedo = editorState.canRedo
             )
         }
-        tabManager.updateActiveTabContent(undone.text, isModified = true)
         tabManager.activeTab?.let { tab ->
-            updateAutocompleteSuggestions(undone.text, undone.selection.start, tab.language)
+            tab.cursorPosition = undone.selection.start
+            tabManager.updateActiveTabContent(undone.text, isModified = true)
+            autoDetectActiveTabLanguageIfNeeded(undone.text)
+            val activeLang = tabManager.activeTab?.language ?: tab.language
+            updateAutocompleteSuggestions(undone.text, undone.selection.start, activeLang)
         }
         _uiState.update { it.copy(openTabs = tabManager.openTabs.toList()) }
     }
@@ -292,9 +325,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 canRedo = editorState.canRedo
             )
         }
-        tabManager.updateActiveTabContent(redone.text, isModified = true)
         tabManager.activeTab?.let { tab ->
-            updateAutocompleteSuggestions(redone.text, redone.selection.start, tab.language)
+            tab.cursorPosition = redone.selection.start
+            tabManager.updateActiveTabContent(redone.text, isModified = true)
+            autoDetectActiveTabLanguageIfNeeded(redone.text)
+            val activeLang = tabManager.activeTab?.language ?: tab.language
+            updateAutocompleteSuggestions(redone.text, redone.selection.start, activeLang)
         }
         _uiState.update { it.copy(openTabs = tabManager.openTabs.toList()) }
     }
@@ -759,7 +795,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setLanguage(language: LanguageDefinition) {
-        tabManager.updateActiveTabLanguage(language)
+        tabManager.updateActiveTabLanguage(language, isManual = true)
         val active = tabManager.activeTab
         if (active != null) {
             val path = active.file.absolutePath ?: active.file.uri?.toString()
@@ -931,6 +967,25 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         startAutoSaveWatcher()
     }
 
+    fun setEditorFontSize(fontSizeSp: Int) {
+        val clamped = fontSizeSp.coerceIn(8, 36)
+        val updated = _uiState.value.settings.copy(fontSizeSp = clamped)
+        settingsRepository.saveSettings(updated)
+        _uiState.update { it.copy(settings = updated) }
+    }
+
+    fun zoomIn() {
+        setEditorFontSize(_uiState.value.settings.fontSizeSp + 2)
+    }
+
+    fun zoomOut() {
+        setEditorFontSize(_uiState.value.settings.fontSizeSp - 2)
+    }
+
+    fun resetZoom() {
+        setEditorFontSize(14)
+    }
+
     // Dialog state toggles
     fun setShowNewFileDialog(show: Boolean, isFolder: Boolean = false) {
         _uiState.update {
@@ -979,23 +1034,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Web Runner Operations
+    // Web Runner Operations (strictly HTML only)
     fun runActiveFileWebPreview() {
         val active = tabManager.activeTab
         if (active == null) {
-            val defaultIndex = File(fileManager.workspaceRoot, "index.html")
-            if (defaultIndex.exists()) {
-                runFileWebPreview(defaultIndex)
-            } else {
-                _uiState.update { it.copy(infoMessage = "Open an HTML, CSS, or JavaScript file to run") }
-            }
+            _uiState.update { it.copy(infoMessage = strings().previewHtmlOnly) }
             return
         }
 
         val fileName = active.file.name
         val languageId = active.language.id
-        val fileType = WebRunnerContentBuilder.detectFileType(fileName, languageId)
+        if (!WebRunnerContentBuilder.isWebRunnable(fileName, languageId)) {
+            _uiState.update { it.copy(infoMessage = strings().previewHtmlOnly) }
+            return
+        }
 
+        val fileType = WebRunnerContentBuilder.detectFileType(fileName, languageId)
         val parentDir = active.file.absolutePath?.let { File(it).parentFile }
             ?: _uiState.value.currentDirectory
             ?: fileManager.workspaceRoot
@@ -1005,17 +1059,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             rawContent = _uiState.value.editorValue.text,
             fileType = fileType,
             fileDir = parentDir,
+            workspaceRoot = fileManager.workspaceRoot,
             openTabs = tabManager.openTabs
-        )
-
-        val isVisual = payload.analysisResult.programType.isVisualCapable
-        val targetTab = if (isVisual) WebRunnerTab.PREVIEW else WebRunnerTab.CONSOLE
-
-        val initialLogs = listOf(
-            WebConsoleMessage(
-                level = LogLevel.INFO,
-                message = "Starting ${payload.analysisResult.programType.displayName} for $fileName..."
-            )
         )
 
         _uiState.update {
@@ -1023,8 +1068,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 webRunnerState = WebRunnerUiState(
                     isVisible = true,
                     payload = payload,
-                    logs = initialLogs,
-                    activeTab = targetTab,
+                    logs = emptyList(),
+                    activeTab = WebRunnerTab.PREVIEW,
                     pageTitle = fileName
                 )
             )
@@ -1032,6 +1077,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun runFileWebPreview(file: File) {
+        if (!WebRunnerContentBuilder.isWebRunnable(file.name)) {
+            _uiState.update { it.copy(infoMessage = strings().previewHtmlOnly) }
+            return
+        }
         viewModelScope.launch {
             try {
                 val content = file.readText()
@@ -1041,24 +1090,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     rawContent = content,
                     fileType = fileType,
                     fileDir = file.parentFile ?: fileManager.workspaceRoot,
+                    workspaceRoot = fileManager.workspaceRoot,
                     openTabs = tabManager.openTabs
                 )
-
-                val isVisual = payload.analysisResult.programType.isVisualCapable
-                val targetTab = if (isVisual) WebRunnerTab.PREVIEW else WebRunnerTab.CONSOLE
 
                 _uiState.update {
                     it.copy(
                         webRunnerState = WebRunnerUiState(
                             isVisible = true,
                             payload = payload,
-                            logs = listOf(
-                                WebConsoleMessage(
-                                    level = LogLevel.INFO,
-                                    message = "Running ${payload.analysisResult.programType.displayName}: ${file.name}..."
-                                )
-                            ),
-                            activeTab = targetTab,
+                            logs = emptyList(),
+                            activeTab = WebRunnerTab.PREVIEW,
                             pageTitle = file.name
                         )
                     )
@@ -1070,6 +1112,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun runSafUriWebPreview(uri: Uri, name: String) {
+        if (!WebRunnerContentBuilder.isWebRunnable(name)) {
+            _uiState.update { it.copy(infoMessage = strings().previewHtmlOnly) }
+            return
+        }
         viewModelScope.launch {
             try {
                 val content = fileManager.readSafUri(uri).getOrThrow().second
@@ -1079,24 +1125,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     rawContent = content,
                     fileType = fileType,
                     fileDir = null,
+                    workspaceRoot = fileManager.workspaceRoot,
                     openTabs = tabManager.openTabs
                 )
-
-                val isVisual = payload.analysisResult.programType.isVisualCapable
-                val targetTab = if (isVisual) WebRunnerTab.PREVIEW else WebRunnerTab.CONSOLE
 
                 _uiState.update {
                     it.copy(
                         webRunnerState = WebRunnerUiState(
                             isVisible = true,
                             payload = payload,
-                            logs = listOf(
-                                WebConsoleMessage(
-                                    level = LogLevel.INFO,
-                                    message = "Running ${payload.analysisResult.programType.displayName}: $name"
-                                )
-                            ),
-                            activeTab = targetTab,
+                            logs = emptyList(),
+                            activeTab = WebRunnerTab.PREVIEW,
                             pageTitle = name
                         )
                     )

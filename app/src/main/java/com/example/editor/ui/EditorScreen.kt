@@ -57,12 +57,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -161,8 +164,9 @@ fun EditorScreen(
 
     val activeTab = uiState.openTabs.getOrNull(uiState.activeTabIndex)
     val activeLanguage = activeTab?.language ?: LanguageDefinition.PLAIN_TEXT
+    val isWebRunnable = activeTab != null && WebRunnerContentBuilder.isWebRunnable(activeTab.file.name, activeTab.language.id)
 
-    val shortcutActions = remember(viewModel, activeTab, uiState.activeTabIndex, uiState.openTabs.size) {
+    val shortcutActions = remember(viewModel, activeTab, uiState.activeTabIndex, uiState.openTabs.size, isWebRunnable) {
         EditorShortcutActions(
             onSave = { viewModel.saveActiveFile() },
             onSaveAs = {
@@ -184,17 +188,40 @@ fun EditorScreen(
             onToggleComment = { viewModel.toggleComment() },
             onIndent = { viewModel.indentSelection() },
             onDedent = { viewModel.dedentSelection() },
-            onRunPreview = { viewModel.runActiveFileWebPreview() },
-            onOpenSettings = { viewModel.setShowSettingsDialog(true) }
+            onRunPreview = if (isWebRunnable) { { viewModel.runActiveFileWebPreview() } } else null,
+            onOpenSettings = { viewModel.setShowSettingsDialog(true) },
+            onZoomIn = { viewModel.zoomIn() },
+            onZoomOut = { viewModel.zoomOut() },
+            onZoomReset = { viewModel.resetZoom() }
         )
     }
 
     var topMenuExpanded by remember { mutableStateOf(false) }
+    var drawerWidthPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(drawerWidthPx, drawerState.currentValue) {
+        if (drawerState.currentValue == DrawerValue.Closed && !drawerState.isAnimationRunning) {
+            val offset = drawerState.currentOffset
+            if (drawerWidthPx > 0f && !offset.isNaN() && offset > -drawerWidthPx + 0.5f) {
+                drawerState.snapTo(DrawerValue.Closed)
+            }
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = !uiState.webRunnerState.isVisible,
         drawerContent = {
             FileExplorerDrawer(
+                modifier = Modifier
+                    .onSizeChanged { drawerWidthPx = it.width.toFloat() }
+                    .graphicsLayer {
+                        val offset = drawerState.currentOffset
+                        val isSettledClosed = drawerState.currentValue == DrawerValue.Closed &&
+                            !drawerState.isAnimationRunning &&
+                            (drawerWidthPx <= 0f || offset <= -drawerWidthPx + 0.5f)
+                        alpha = if (offset.isNaN() || isSettledClosed) 0f else 1f
+                    },
                 currentDir = uiState.currentDirectory ?: context.filesDir,
                 isRoot = uiState.currentDirectory?.absolutePath == context.filesDir.resolve("workspace").absolutePath,
                 items = uiState.workspaceItems,
@@ -355,17 +382,18 @@ fun EditorScreen(
                         }
                     },
                     actions = {
-                        // Run Web (HTML / CSS / JS) button
-                        val isWebRunnable = activeTab != null && WebRunnerContentBuilder.isWebRunnable(activeTab.file.name, activeTab.language.id)
-                        IconButton(
-                            onClick = { viewModel.runActiveFileWebPreview() },
-                            modifier = Modifier.testTag("run_web_preview_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = strings.runPreview,
-                                tint = if (isWebRunnable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        // HTML Preview button (shown ONLY for HTML documents)
+                        if (isWebRunnable) {
+                            IconButton(
+                                onClick = { viewModel.runActiveFileWebPreview() },
+                                modifier = Modifier.testTag("run_web_preview_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = strings.runPreview,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
                         // Save file button
@@ -406,21 +434,23 @@ fun EditorScreen(
                                         viewModel.formatCurrentCode()
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(strings.runPreview) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        topMenuExpanded = false
-                                        viewModel.runActiveFileWebPreview()
-                                    }
-                                )
+                                if (isWebRunnable) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.runPreview) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            topMenuExpanded = false
+                                            viewModel.runActiveFileWebPreview()
+                                        }
+                                    )
+                                }
                                 if (activeTab != null) {
                                     DropdownMenuItem(
                                         text = { Text(strings.renameFile) },
@@ -561,7 +591,9 @@ fun EditorScreen(
                         line = currentLine,
                         column = currentColumn,
                         isAutoSaving = uiState.isAutoSaving,
-                        autoSaveStatusText = uiState.autoSaveStatusText
+                        autoSaveStatusText = uiState.autoSaveStatusText,
+                        fontSizeSp = uiState.settings.fontSizeSp,
+                        onZoomResetClick = { viewModel.resetZoom() }
                     )
 
                     // Autocomplete bar if suggestions exist
@@ -583,7 +615,9 @@ fun EditorScreen(
                         onOutdent = { viewModel.dedentSelection() },
                         onInsertSymbol = { sym -> viewModel.insertSymbol(sym) },
                         onSearchClick = { viewModel.toggleSearch() },
-                        onGoToLineClick = { viewModel.setShowGoToLineDialog(true) }
+                        onGoToLineClick = { viewModel.setShowGoToLineDialog(true) },
+                        onZoomOutClick = { viewModel.zoomOut() },
+                        onZoomInClick = { viewModel.zoomIn() }
                     )
                 }
             },
@@ -638,6 +672,7 @@ fun EditorScreen(
                     activeSearchRangeIndex = uiState.activeMatchIndex,
                     shortcutActions = shortcutActions,
                     scrollToCursorTrigger = uiState.scrollToCursorTrigger,
+                    onFontSizeChange = { newSizeSp -> viewModel.setEditorFontSize(newSizeSp) },
                     modifier = Modifier.weight(1f)
                 )
             }

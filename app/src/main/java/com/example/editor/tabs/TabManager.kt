@@ -12,7 +12,8 @@ data class PersistedTab(
     val uriString: String?,
     val name: String,
     val isInternal: Boolean,
-    val languageId: String
+    val languageId: String,
+    val isLanguageManuallySelected: Boolean = false
 )
 
 /**
@@ -47,12 +48,13 @@ class TabManager(context: Context) {
         customLanguage: LanguageDefinition? = null,
         isModified: Boolean = false,
         cursorPosition: Int = 0,
-        customId: String? = null
+        customId: String? = null,
+        isLanguageManuallySelected: Boolean = customLanguage != null
     ): EditorTab {
         // Check if file is already open
         val existingIndex = _openTabs.indexOfFirst { tab ->
             (file.absolutePath != null && tab.file.absolutePath == file.absolutePath) ||
-                    (file.uri != null && tab.file.uri == file.uri)
+                (file.uri != null && tab.file.uri == file.uri)
         }
 
         if (existingIndex != -1) {
@@ -68,7 +70,8 @@ class TabManager(context: Context) {
             content = content,
             language = lang,
             isModified = isModified,
-            cursorPosition = cursorPosition
+            cursorPosition = cursorPosition,
+            isLanguageManuallySelected = isLanguageManuallySelected
         )
         _openTabs.add(newTab)
         activeIndex = _openTabs.size - 1
@@ -108,14 +111,16 @@ class TabManager(context: Context) {
 
     fun updateActiveTabContent(content: String, isModified: Boolean) {
         activeTab?.let { tab ->
-            tab.content = content
-            tab.isModified = isModified
+            _openTabs[activeIndex] = tab.copy(content = content, isModified = isModified)
         }
     }
 
-    fun updateActiveTabLanguage(newLanguage: LanguageDefinition) {
+    fun updateActiveTabLanguage(newLanguage: LanguageDefinition, isManual: Boolean = true) {
         activeTab?.let { tab ->
-            tab.language = newLanguage
+            _openTabs[activeIndex] = tab.copy(
+                language = newLanguage,
+                isLanguageManuallySelected = isManual
+            )
             persistTabs()
         }
     }
@@ -130,7 +135,11 @@ class TabManager(context: Context) {
 
     fun updateActiveTabFile(newFile: EditorFile, newLanguage: LanguageDefinition? = null) {
         activeTab?.let { tab ->
-            val lang = newLanguage ?: LanguageRegistry.detectLanguage(newFile.name, tab.content)
+            val lang = newLanguage ?: if (tab.isLanguageManuallySelected) {
+                tab.language
+            } else {
+                LanguageRegistry.detectLanguage(newFile.name, tab.content)
+            }
             val updated = tab.copy(file = newFile, language = lang)
             _openTabs[activeIndex] = updated
             persistTabs()
@@ -147,6 +156,7 @@ class TabManager(context: Context) {
                     put("name", tab.file.name)
                     put("isInternal", tab.file.isInternalWorkspace)
                     put("languageId", tab.language.id)
+                    put("isManualLang", tab.isLanguageManuallySelected)
                 }
                 arr.put(obj)
             }
@@ -173,7 +183,8 @@ class TabManager(context: Context) {
                         uriString = if (obj.has("uriString") && !obj.isNull("uriString")) obj.getString("uriString") else null,
                         name = obj.getString("name"),
                         isInternal = obj.optBoolean("isInternal", true),
-                        languageId = obj.optString("languageId", "plaintext")
+                        languageId = obj.optString("languageId", "plaintext"),
+                        isLanguageManuallySelected = obj.optBoolean("isManualLang", false)
                     )
                 )
             }
