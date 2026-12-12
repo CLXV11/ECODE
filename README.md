@@ -1,20 +1,29 @@
-<div align="center">
 
-# ECODE
+<div align="center">
+  <img
+    src="https://capsule-render.vercel.app/api?type=waving&color=0:080D18,50:123B70,100:087EAA&height=240&section=header&text=ECODE&fontSize=85&fontColor=FFFFFF&fontAlignY=38&desc=Native%20Android%20Code%20Editor%20%7C%20Mobile%20Web%20IDE&descSize=16&descAlignY=60&animation=fadeIn"
+    width="100%"
+    alt="ECODE Banner"
+  />
+</div>
+
+<div align="center">
 
 **Native Android Code Editor & Mobile Web IDE Engine**
 
-[![CI Pipeline](https://img.shields.io/badge/Build-GitHub%20Actions-2EA043?style=for-the-badge&logo=githubactions&logoColor=white)](.github/workflows/build-apk.yml)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.09-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Android API](https://img.shields.io/badge/API-24%20to%2036-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
-[![Offline](https://img.shields.io/badge/Runtime-Offline%20First-0969DA?style=for-the-badge)](#security--offline-architecture)
+
+[![CI Pipeline](https://img.shields.io/badge/Build-GitHub%20Actions-2EA043?style=flat&logo=githubactions&logoColor=white)](.github/workflows/build-apk.yml)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=flat&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.09-4285F4?style=flat&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
+[![Android API](https://img.shields.io/badge/API-24%20to%2036-3DDC84?style=flat&logo=android&logoColor=white)](https://developer.android.com)
+[![Offline](https://img.shields.io/badge/Runtime-Offline%20First-0969DA?style=flat)](#security--offline-architecture)
 
 <br/>
 
-[![Telegram](https://img.shields.io/badge/Telegram-t.me%2FEPCD11-2AABEE?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/EPCD11)
-[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/FkssmYFY)
-[![GitHub](https://img.shields.io/badge/GitHub-CLXV11-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/CLXV11)
+[![Telegram](https://img.shields.io/badge/Telegram-t.me%2FEPCD11-2AABEE?style=flat&logo=telegram&logoColor=white)](https://t.me/EPCD11)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=flat&logo=discord&logoColor=white)](https://discord.gg/FkssmYFY)
+[![GitHub](https://img.shields.io/badge/GitHub-CLXV11-181717?style=flat&logo=github&logoColor=white)](https://github.com/CLXV11)
+[![Open Source](https://img.shields.io/badge/Open%20Source-Community%20Driven-2EA043?style=flat&logo=github&logoColor=white)](https://github.com/CLXV11/ECODE)
 
 </div>
 
